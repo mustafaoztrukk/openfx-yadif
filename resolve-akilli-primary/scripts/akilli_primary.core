@@ -1,0 +1,1279 @@
+--[[
+  Akilli Primary - DaVinci Resolve icin otomatik primary (lift/gamma/gain + beyaz ayari)
+
+  Bu dosya cekirdek koddur; dogrudan calistirilmaz. Ayni klasordeki
+  "Akilli Primary - ....lua" scriptleri bu dosyayi yukler.
+
+  Ne yapar:
+    1. Klibin bir karesini Resolve'dan disa aktarir ve olcer.
+    2. Siyah noktasi, beyaz noktasi, orta ton ve renk sapmasini (golgelerdeki
+       ve goruntunun geri kalanindaki notr piksellerden) hesaplar.
+    3. Sonucu secilen node'a CDL (Slope / Offset / Power) olarak yazar.
+    4. Kareyi yeniden olcer ve hedefe oturana kadar degerleri duzeltir. Bu sayede
+       node'dan sonra LUT, renk yonetimi veya baska node'lar olsa bile sonuc
+       ekranda gorunen goruntuye gore ayarlanir.
+]]
+
+------------------------------------------------------------------------------
+-- AYARLAR  (istediginiz gibi degistirebilirsiniz)
+------------------------------------------------------------------------------
+local AYAR = {
+  node            = 1,      -- Degerlerin yazilacagi node numarasi. Bu node'un Slope/Offset/Power degerleri SILINIR.
+
+  hedef_siyah     = 0.03,   -- En koyu bolgenin oturacagi seviye (0-1). 10 bit skopta ~30.
+  hedef_beyaz     = 0.93,   -- En parlak bolgenin oturacagi seviye (0-1). 10 bit skopta ~950.
+  hedef_orta      = 0.40,   -- Orta tonun (medyan parlaklik) cekilecegi seviye.
+
+  siyah_gucu      = 1.0,    -- Siyah noktasi duzeltme gucu. 0 = dokunma, 1 = tam hedefe cek.
+  beyaz_gucu      = 0.75,   -- Beyaz noktasi duzeltme gucu. 1'den kucuk tutmak, parlak bolgesi olmayan planlarin asiri acilmasini onler.
+  orta_gucu       = 0.4,    -- Gamma (orta ton) duzeltme gucu. 0 = dokunma, 1 = her plani ayni parlakliga cek. Gece planlari icin dusurun.
+  wb_gucu         = 0.85,   -- Beyaz ayari gucu. 0 = renge dokunma, 1 = notrleri tam gri yap.
+
+  max_kontrast    = 2.5,    -- Goruntunun en fazla kac kat acilabilecegi (karanlik/dusuk kontrast planlarda gurultuyu sinirlar).
+  min_kontrast    = 0.5,    -- Goruntunun en fazla ne kadar sikistirilabilecegi.
+
+  ornek_kareler   = { 0.5 },-- "Tum Timeline" modunda klibin neresinden olcum alinacagi (0 = bas, 1 = son).
+                            -- Ornek: { 0.2, 0.5, 0.8 } uc kare olcer; daha saglam ama 3 kat yavas.
+
+  yedek_versiyon  = true,   -- true: islemden once klipte yeni bir color version acar, eski grade eski versiyonda kalir.
+  versiyon_adi    = "Akilli Primary",
+
+  doygunluk       = 1.0,    -- Doygunluk carpani (1.0 = oldugu gibi).
+  max_tur         = 6,      -- Klip basina en fazla duzeltme turu (her tur bir kare disa aktarimi).
+  tolerans        = 0.006,  -- Hedefe ne kadar yaklasinca durulacagi (0-1 olceginde).
+  bekleme         = 0.0,    -- Her disa aktarimdan once beklenecek sure (sn). Olcumler tutarsizsa 0.2 yapin.
+}
+
+------------------------------------------------------------------------------
+local M = { AYAR = AYAR }
+
+local floor, abs, exp, sqrt = math.floor, math.abs, math.exp, math.sqrt
+local mmax, mmin = math.max, math.min
+local sbyte = string.byte
+
+local LR, LG, LB = 0.2126, 0.7152, 0.0722   -- Rec.709 luma weights
+local EPS = 0.06                            -- luma floor used when normalising chroma
+local IDENT = { s = { 1, 1, 1 }, o = { 0, 0, 0 }, p = { 1, 1, 1 } }
+
+local function say(fmt, ...)
+  print("[Akilli Primary] " .. string.format(fmt, ...))
+end
+
+local function clamp(v, lo, hi)
+  if v < lo then return lo elseif v > hi then return hi end
+  return v
+end
+
+local function wait(sec)
+  if sec <= 0 then return end
+  if bmd and bmd.wait then
+    bmd.wait(sec)
+  else
+    local t0 = os.clock()
+    while os.clock() - t0 < sec do end
+  end
+end
+
+------------------------------------------------------------------------------
+-- Image readers (uncompressed PPM / BMP / TIFF / DPX). Each returns
+-- { w, h, get = function(x, y) -> r, g, b in 0..1 } with (0,0) at top-left.
+------------------------------------------------------------------------------
+local function u16le(d, o) local a, b = sbyte(d, o + 1, o + 2); return a + b * 256 end
+local function u16be(d, o) local a, b = sbyte(d, o + 1, o + 2); return a * 256 + b end
+local function u32le(d, o) local a, b, c, e = sbyte(d, o + 1, o + 4); return a + b * 256 + c * 65536 + e * 16777216 end
+local function u32be(d, o) local a, b, c, e = sbyte(d, o + 1, o + 4); return a * 16777216 + b * 65536 + c * 256 + e end
+
+local function parse_ppm(d)
+  if d:sub(1, 2) ~= "P6" then return nil, "P6 PPM degil" end
+  local pos, vals = 3, {}
+  while #vals < 3 do
+    local c = d:sub(pos, pos)
+    if c == "" then
+      return nil, "PPM basligi eksik"
+    elseif c == "#" then
+      local e = d:find("\n", pos, true)
+      if not e then return nil, "PPM basligi bozuk" end
+      pos = e + 1
+    elseif c:match("%s") then
+      pos = pos + 1
+    else
+      local s, e = d:find("^%d+", pos)
+      if not s then return nil, "PPM basligi bozuk" end
+      vals[#vals + 1] = tonumber(d:sub(s, e))
+      pos = e + 1
+    end
+  end
+  local w, h, maxv = vals[1], vals[2], vals[3]
+  local base = pos -- one whitespace byte follows maxval, pixel data starts right after it
+  local bps = maxv > 255 and 2 or 1
+  if w < 1 or h < 1 or #d < base + w * h * 3 * bps then return nil, "PPM verisi eksik" end
+  local inv = 1 / maxv
+  local get
+  if bps == 1 then
+    get = function(x, y)
+      local o = base + (y * w + x) * 3
+      local r, g, b = sbyte(d, o + 1, o + 3)
+      return r * inv, g * inv, b * inv
+    end
+  else
+    get = function(x, y)
+      local o = base + (y * w + x) * 6
+      local r1, r2, g1, g2, b1, b2 = sbyte(d, o + 1, o + 6)
+      return (r1 * 256 + r2) * inv, (g1 * 256 + g2) * inv, (b1 * 256 + b2) * inv
+    end
+  end
+  return { w = w, h = h, get = get }
+end
+
+local function parse_bmp(d)
+  if d:sub(1, 2) ~= "BM" or #d < 54 then return nil, "BMP degil" end
+  local off = u32le(d, 10)
+  local w, h = u32le(d, 18), u32le(d, 22)
+  local topdown = false
+  if h >= 2147483648 then h = 4294967296 - h; topdown = true end
+  local bpp, comp = u16le(d, 28), u32le(d, 30)
+  if (bpp ~= 24 and bpp ~= 32) or (comp ~= 0 and comp ~= 3) then return nil, "desteklenmeyen BMP turu" end
+  local bytespp = bpp / 8
+  local stride = floor((w * bpp + 31) / 32) * 4
+  if w < 1 or h < 1 or #d < off + stride * h - 3 then return nil, "BMP verisi eksik" end
+  local inv = 1 / 255
+  return { w = w, h = h, get = function(x, y)
+    local row = topdown and y or (h - 1 - y)
+    local o = off + row * stride + x * bytespp
+    local b, g, r = sbyte(d, o + 1, o + 3)
+    return r * inv, g * inv, b * inv
+  end }
+end
+
+local function parse_tiff(d)
+  local bo, le = d:sub(1, 2), nil
+  if bo == "II" then le = true elseif bo == "MM" then le = false else return nil, "TIFF degil" end
+  local u16, u32 = le and u16le or u16be, le and u32le or u32be
+  if u16(d, 2) ~= 42 then return nil, "desteklenmeyen TIFF" end
+  local ifd = u32(d, 4)
+  if ifd + 2 > #d then return nil, "TIFF bozuk" end
+  local tags = {}
+  for i = 0, u16(d, ifd) - 1 do
+    local e = ifd + 2 + i * 12
+    local tag, typ, cnt = u16(d, e), u16(d, e + 2), u32(d, e + 4)
+    local size = (typ == 1 and 1) or (typ == 3 and 2) or (typ == 4 and 4) or nil
+    if size and cnt <= 1048576 then
+      local p = (size * cnt <= 4) and (e + 8) or u32(d, e + 8)
+      local vals = {}
+      for j = 0, cnt - 1 do
+        if size == 1 then vals[j + 1] = sbyte(d, p + j + 1)
+        elseif size == 2 then vals[j + 1] = u16(d, p + j * 2)
+        else vals[j + 1] = u32(d, p + j * 4) end
+      end
+      tags[tag] = vals
+    end
+  end
+  local function tag1(id, default) return tags[id] and tags[id][1] or default end
+  local w, h = tag1(256), tag1(257)
+  local bits, spp = tag1(258, 1), tag1(277, 1)
+  local offsets = tags[273]
+  if not w or not h or not offsets or tags[322] then return nil, "desteklenmeyen TIFF duzeni" end
+  if tag1(259, 1) ~= 1 then return nil, "sikistirilmis TIFF desteklenmiyor" end
+  if tag1(284, 1) ~= 1 or spp < 3 or (bits ~= 8 and bits ~= 16) or tag1(339, 1) ~= 1 then
+    return nil, "desteklenmeyen TIFF piksel bicimi"
+  end
+  local rps = mmin(tag1(278, h), h)
+  local bytes = bits / 8
+  local pix = spp * bytes
+  local inv = 1 / (bits == 8 and 255 or 65535)
+  local s16 = u16
+  return { w = w, h = h, get = function(x, y)
+    local strip = floor(y / rps)
+    local o = offsets[strip + 1] + ((y - strip * rps) * w + x) * pix
+    if bytes == 1 then
+      local r, g, b = sbyte(d, o + 1, o + 3)
+      return r * inv, g * inv, b * inv
+    end
+    return s16(d, o) * inv, s16(d, o + 2) * inv, s16(d, o + 4) * inv
+  end }
+end
+
+local function parse_dpx(d)
+  local magic, be = d:sub(1, 4), nil
+  if magic == "SDPX" then be = true elseif magic == "XPDS" then be = false else return nil, "DPX degil" end
+  if #d < 2048 then return nil, "DPX bozuk" end
+  local u16, u32 = be and u16be or u16le, be and u32be or u32le
+  local w, h = u32(d, 772), u32(d, 776)
+  local desc, bits = sbyte(d, 801), sbyte(d, 804)
+  local packing, enc = u16(d, 804), u16(d, 806)
+  local off = u32(d, 808)
+  if off == 0 or off >= #d then off = u32(d, 4) end
+  if enc ~= 0 or (desc ~= 50 and desc ~= 51) then return nil, "desteklenmeyen DPX turu" end
+  local nch = desc == 51 and 4 or 3
+  if bits == 10 and nch == 3 and (packing == 1 or packing == 2) then
+    local inv = 1 / 1023
+    local s1, s2, s3 = 4194304, 4096, 4            -- method A: padding in the low bits
+    if packing == 2 then s1, s2, s3 = 1048576, 1024, 1 end
+    return { w = w, h = h, get = function(x, y)
+      local v = u32(d, off + (y * w + x) * 4)
+      return (floor(v / s1) % 1024) * inv, (floor(v / s2) % 1024) * inv, (floor(v / s3) % 1024) * inv
+    end }
+  elseif bits == 8 then
+    local stride = floor((w * nch + 3) / 4) * 4
+    local inv = 1 / 255
+    return { w = w, h = h, get = function(x, y)
+      local o = off + y * stride + x * nch
+      local r, g, b = sbyte(d, o + 1, o + 3)
+      return r * inv, g * inv, b * inv
+    end }
+  elseif bits == 16 or (bits == 12 and packing == 1) then
+    local stride = floor((w * nch * 2 + 3) / 4) * 4
+    local inv = 1 / (bits == 16 and 65535 or 65520)
+    return { w = w, h = h, get = function(x, y)
+      local o = off + y * stride + x * nch * 2
+      return u16(d, o) * inv, u16(d, o + 2) * inv, u16(d, o + 4) * inv
+    end }
+  end
+  return nil, "desteklenmeyen DPX bit derinligi"
+end
+
+local PARSERS = { ppm = parse_ppm, bmp = parse_bmp, tif = parse_tiff, dpx = parse_dpx }
+
+local function read_image(path)
+  local f = io.open(path, "rb")
+  if not f then return nil, "dosya acilamadi" end
+  local d = f:read("*a")
+  f:close()
+  if not d or #d < 16 then return nil, "dosya bos" end
+  local ext = (path:match("%.(%w+)$") or ""):lower()
+  local parser = PARSERS[ext]
+  if not parser then return nil, "bilinmeyen uzanti" end
+  local ok, img, err = pcall(parser, d)
+  if not ok then return nil, "dosya okunamadi: " .. tostring(img) end
+  return img, err
+end
+M._read_image = read_image
+
+------------------------------------------------------------------------------
+-- Sampling
+------------------------------------------------------------------------------
+local SAMPLES_PER_FRAME = 36000
+
+-- Finds the picture area (skips letterbox / pillarbox bars) and lays a fixed
+-- grid of sample positions over it. The same grid is reused for every later
+-- export of that frame, so sample i always is the same pixel.
+local function build_grid(img)
+  local w, h, get = img.w, img.h, img.get
+  local thr = 0.012
+  local function row_black(y)
+    for i = 0, 47 do
+      local r, g, b = get(floor((i + 0.5) * w / 48), y)
+      if r > thr or g > thr or b > thr then return false end
+    end
+    return true
+  end
+  local function col_black(x)
+    for i = 0, 47 do
+      local r, g, b = get(x, floor((i + 0.5) * h / 48))
+      if r > thr or g > thr or b > thr then return false end
+    end
+    return true
+  end
+  local x0, y0, x1, y1 = 0, 0, w - 1, h - 1
+  local ylim, xlim = floor(h * 0.25), floor(w * 0.25)
+  while y0 < ylim and row_black(y0) do y0 = y0 + 1 end
+  while y1 > h - 1 - ylim and row_black(y1) do y1 = y1 - 1 end
+  while x0 < xlim and col_black(x0) do x0 = x0 + 1 end
+  while x1 > w - 1 - xlim and col_black(x1) do x1 = x1 - 1 end
+
+  local aw, ah = x1 - x0 + 1, y1 - y0 + 1
+  local ix, iy = mmax(2, floor(aw * 0.04)), mmax(2, floor(ah * 0.04))
+  x0, x1, y0, y1 = x0 + ix, x1 - ix, y0 + iy, y1 - iy
+  aw, ah = x1 - x0 + 1, y1 - y0 + 1
+  if aw < 8 or ah < 8 then return nil end
+  local nx = mmax(4, mmin(aw, floor(sqrt(SAMPLES_PER_FRAME * aw / ah) + 0.5)))
+  local ny = mmax(4, mmin(ah, floor(SAMPLES_PER_FRAME / nx)))
+  local xs, ys = {}, {}
+  for i = 1, nx do xs[i] = x0 + floor((i - 0.5) * aw / nx) end
+  for j = 1, ny do ys[j] = y0 + floor((j - 0.5) * ah / ny) end
+  return { w = w, h = h, xs = xs, ys = ys }
+end
+
+-- One pixel per grid position, no averaging: the model applies the CDL to
+-- these values, and a CDL applied to an average is not the average of the CDL.
+local function sample_into(img, grid, S)
+  local get, xs, ys = img.get, grid.xs, grid.ys
+  local R, G, B, n = S.R, S.G, S.B, S.n
+  for j = 1, #ys do
+    local y = ys[j]
+    for i = 1, #xs do
+      n = n + 1
+      R[n], G[n], B[n] = get(xs[i], y)
+    end
+  end
+  S.n = n
+end
+
+------------------------------------------------------------------------------
+-- Analysis
+--
+-- What is measured on a frame (7 numbers, "z"):
+--   1-3  level of the darkest pixels, of the median pixels, of the brightest pixels
+--   4-5  colour offset (R, B against luma) of the near-grey pixels in the shadows
+--   6-7  colour offset (R, B against luma) of the near-grey pixels above the shadows
+-- The pixel sets are chosen once on the uncorrected frame and then kept, so
+-- every later measurement is the same weighted average over the same pixels.
+------------------------------------------------------------------------------
+local NZ = 7
+local KS, KU = EPS, 0.4      -- bring colour offsets to roughly the same scale as levels
+
+local function chroma_of(r, g, b)
+  local y = LR * r + LG * g + LB * b
+  local k = 1 / mmax(y, EPS)
+  return (r - y) * k, (b - y) * k
+end
+
+-- Mean shift from grey towards the nearest dense colour cluster: pixels that
+-- would be grey if the light were neutral.
+local function neutral_cluster(S, cand)
+  local n = #cand
+  local cr, cb = {}, {}
+  for j = 1, n do
+    local i = cand[j]
+    cr[j], cb[j] = chroma_of(S.R[i], S.G[i], S.B[i])
+  end
+  local h2 = 2 * 0.11 * 0.11
+  local mr, mb = 0, 0
+  for _ = 1, 12 do
+    local sw, sr, sb = 0, 0, 0
+    for j = 1, n do
+      local dr, db = cr[j] - mr, cb[j] - mb
+      local wj = exp(-(dr * dr + db * db) / h2)
+      sw, sr, sb = sw + wj, sr + wj * cr[j], sb + wj * cb[j]
+    end
+    if sw < 1e-200 then
+      sr, sb = 0, 0                              -- nothing anywhere near: start from the plain average
+      for j = 1, n do sr, sb = sr + cr[j], sb + cb[j] end
+      mr, mb = sr / n, sb / n
+    else
+      local nr, nb = sr / sw, sb / sw
+      local moved = abs(nr - mr) + abs(nb - mb)
+      mr, mb = nr, nb
+      if moved < 1e-5 then break end
+    end
+  end
+  local wts, sw = {}, 0
+  for j = 1, n do
+    local dr, db = cr[j] - mr, cb[j] - mb
+    local wj = exp(-(dr * dr + db * db) / h2)
+    wts[j] = wj
+    sw = sw + wj
+  end
+  local support = sw / n                         -- 1 = every pixel sits in the cluster
+  local mag = sqrt(mr * mr + mb * mb)
+  -- Few supporting pixels, or a "cast" so strong that it is more likely the
+  -- scene's own colour (skin, sky, foliage) than the light: trust it less.
+  -- Deliberately cautious: a pale sky or pale wood next to grey looks exactly
+  -- like a cast, and a wrong white balance is worse than none.
+  local conf = clamp((support - 0.05) / 0.25, 0, 1) * clamp((0.40 - mag) / 0.25, 0, 1)
+  if os.getenv("AKILLI_PRIMARY_DEBUG") then
+    print(string.format("    notr kume: R %+.3f B %+.3f  destek %.3f  guven %.2f  (%d piksel)", mr, mb, support, conf, n))
+  end
+  return wts, conf
+end
+
+local function build_sets(S)
+  local n = S.n
+  local R, G, B = S.R, S.G, S.B
+  local Y, order = {}, {}
+  for i = 1, n do
+    Y[i] = LR * R[i] + LG * G[i] + LB * B[i]
+    order[i] = i
+  end
+  table.sort(order, function(a, b) return Y[a] < Y[b] end)
+
+  local function range(f0, f1, limit)
+    local k0, k1 = mmax(1, floor(f0 * n) + 1), mmin(n, floor(f1 * n))
+    local stride = mmax(1, floor((k1 - k0 + 1) / (limit or 1e9) + 0.999))
+    local t = {}
+    for k = k0, k1, stride do t[#t + 1] = order[k] end
+    return t
+  end
+  local fa = mmax(16, floor(0.015 * n)) / n
+  local anchors = { range(0, fa), range(0.475, 0.525, 1500), range(1 - fa, 1) }
+
+  local bands = { range(0, 0.10, 3000), range(0.30, 0.98, 6000) }
+  local neutral, colour = {}, bands[2]
+  for k = 1, 2 do
+    local cand = {}
+    for _, i in ipairs(bands[k]) do              -- clipped channels carry no colour information
+      if mmin(R[i], G[i], B[i]) > 0.004 and mmax(R[i], G[i], B[i]) < 0.985 then cand[#cand + 1] = i end
+    end
+    if k == 2 and #cand >= 16 then colour = cand end
+    if #cand >= mmax(16, 0.2 * #bands[k]) then
+      local wts, conf = neutral_cluster(S, cand)
+      neutral[k] = { idx = cand, w = wts, conf = conf }
+    else
+      local wts = {}
+      for j = 1, #bands[k] do wts[j] = 1 end
+      neutral[k] = { idx = bands[k], w = wts, conf = 0 }
+    end
+  end
+  return { anchors = anchors, neutral = neutral, colour = colour }
+end
+
+-- How colourful the picture is: average distance from grey, relative to luma.
+local function colourfulness(S, sets)
+  local idx, sum = sets.colour, 0
+  for j = 1, #idx do
+    local i = idx[j]
+    local cr, cb = chroma_of(S.R[i], S.G[i], S.B[i])
+    sum = sum + sqrt(cr * cr + cb * cb)
+  end
+  return sum / #idx
+end
+
+-- U, the curve "display value -> value at the node" (see "Learning what
+-- follows the node" below), is piecewise linear over UK knots. The knots sit
+-- closer together near black and white, where such curves bend the most.
+local UK = 33
+local CLIP_LO, CLIP_HI = 0.004, 0.996
+local KNOT_Y = {}
+for k = 1, UK do KNOT_Y[k] = (1 - math.cos(math.pi * (k - 1) / (UK - 1))) / 2 end
+
+local function knot_pos(y)            -- 0..1 along the knots
+  return math.acos(1 - 2 * clamp(y, 0, 1)) / math.pi
+end
+
+local function hat(y)                 -- segment k (between knots k and k+1) and position inside it
+  local k = mmin(floor(knot_pos(y) * (UK - 1)), UK - 2) + 1
+  if k > 1 and y < KNOT_Y[k] then k = k - 1 elseif k < UK - 1 and y > KNOT_Y[k + 1] then k = k + 1 end
+  return k, clamp((y - KNOT_Y[k]) / (KNOT_Y[k + 1] - KNOT_Y[k]), 0, 1)
+end
+
+local function u_identity()
+  local u = {}
+  for k = 1, UK do u[k] = KNOT_Y[k] end
+  return u
+end
+
+local function u_eval(u, y)
+  local k, f = hat(y)
+  return u[k] + f * (u[k + 1] - u[k])
+end
+
+-- Measures z on the samples S. With a cdl given, S holds the values the node
+-- receives; they are run through the CDL (out = (in * slope + offset) ^ power)
+-- and then through T, the estimate of whatever follows the node (nil = nothing
+-- follows, the node output is what is seen).
+-- Unless clip is set, the modelled picture is not clipped at black and white
+-- but continued in a straight line: a clipped value no longer reacts to the
+-- CDL, and the solver would lose its way there.
+local function measure(S, sets, cdl, T, clip)
+  local R, G, B = S.R, S.G, S.B
+  local sR, sG, sB, oR, oG, oB, pw
+  if cdl then
+    sR, sG, sB, oR, oG, oB, pw = cdl.s[1], cdl.s[2], cdl.s[3], cdl.o[1], cdl.o[2], cdl.o[3], cdl.p[1]
+  end
+  local u = T
+  local function shown(v)
+    if v > 0 then v = v ^ pw end
+    if not u then return v end
+    -- inverse of U: find the segment that holds v
+    if v <= u[1] then
+      return (v - u[1]) * mmin(20, KNOT_Y[2] / mmax(u[2] - u[1], 1e-9))
+    elseif v >= u[UK] then
+      return 1 + (v - u[UK]) * mmin(20, (1 - KNOT_Y[UK - 1]) / mmax(u[UK] - u[UK - 1], 1e-9))
+    end
+    local lo, hi = 1, UK
+    while hi - lo > 1 do
+      local mid = floor((lo + hi) / 2)
+      if u[mid] <= v then lo = mid else hi = mid end
+    end
+    return KNOT_Y[lo] + (v - u[lo]) / mmax(u[hi] - u[lo], 1e-12) * (KNOT_Y[hi] - KNOT_Y[lo])
+  end
+  local function px(i)
+    if not cdl then return R[i], G[i], B[i] end
+    local r, g, b = shown(R[i] * sR + oR), shown(G[i] * sG + oG), shown(B[i] * sB + oB)
+    if clip then return clamp(r, 0, 1), clamp(g, 0, 1), clamp(b, 0, 1) end
+    return r, g, b
+  end
+  local z = {}
+  for k = 1, 3 do
+    local a = sets.anchors[k]
+    local sy = 0
+    for j = 1, #a do
+      local r, g, b = px(a[j])
+      sy = sy + LR * r + LG * g + LB * b
+    end
+    z[k] = sy / #a
+  end
+  for k = 1, 2 do
+    local idx, wts = sets.neutral[k].idx, sets.neutral[k].w
+    local sw, sr, sb = 0, 0, 0
+    for j = 1, #idx do
+      local cr, cb = chroma_of(px(idx[j]))
+      local wj = wts[j]
+      sw, sr, sb = sw + wj, sr + wj * cr, sb + wj * cb
+    end
+    if sw < 1e-12 then sw = 1 end
+    local scale = (k == 1) and KS or KU
+    z[2 + 2 * k], z[3 + 2 * k] = sr / sw * scale, sb / sw * scale
+  end
+  return z
+end
+
+------------------------------------------------------------------------------
+-- The correction: master slope / offset / power for tone, plus a per-channel
+-- slope ratio (white balance) and per-channel offset difference (shadow
+-- balance). Power is the same for R, G and B.
+--   theta = { ln slope, offset, ln power, ln ratioR, ln ratioB, dOffsetR, dOffsetB }
+------------------------------------------------------------------------------
+local TH_LO = { math.log(0.2), -1, math.log(0.4), -1, -1, -0.3, -0.3 }
+local TH_HI = { math.log(6), 1, math.log(2.5), 1, 1, 0.3, 0.3 }
+local TH_IDENT = { 0, 0, 0, 0, 0, 0, 0 }
+
+local function theta_to_cdl(th)
+  local s, o, p = exp(th[1]), th[2], exp(th[3])
+  -- green follows so that the colour terms leave luma (almost) alone
+  local rR, rB = exp(th[4]), exp(th[5])
+  local rG = exp(-(LR * th[4] + LB * th[5]) / LG)
+  local dR, dB = th[6], th[7]
+  local dG = -(LR * dR + LB * dB) / LG
+  return { s = { s * rR, s * rG, s * rB }, o = { o + dR, o + dG, o + dB }, p = { p, p, p } }
+end
+
+local function gauss_solve(A, b)   -- solves A x = b; nil when A is singular
+  local n = #b
+  local M_ = {}
+  for i = 1, n do
+    M_[i] = {}
+    for j = 1, n do M_[i][j] = A[i][j] end
+    M_[i][n + 1] = b[i]
+  end
+  for c = 1, n do
+    local piv = c
+    for r = c + 1, n do
+      if abs(M_[r][c]) > abs(M_[piv][c]) then piv = r end
+    end
+    if abs(M_[piv][c]) < 1e-12 or M_[piv][c] ~= M_[piv][c] then return nil end
+    M_[c], M_[piv] = M_[piv], M_[c]
+    for r = c + 1, n do
+      local f = M_[r][c] / M_[c][c]
+      if f ~= 0 then
+        for j = c, n + 1 do M_[r][j] = M_[r][j] - f * M_[c][j] end
+      end
+    end
+  end
+  local x = {}
+  for i = n, 1, -1 do
+    local s = M_[i][n + 1]
+    for j = i + 1, n do s = s - M_[i][j] * x[j] end
+    x[i] = s / M_[i][i]
+  end
+  return x
+end
+
+-- Which numbers are steered (e) with which parameters (p).
+--   tone: levels only.  all: levels and colour.
+--   The "_keep_black" pair leaves the master offset alone and does not steer
+--   the black level: used when the blacks are already clipped at zero.
+local ACT = {
+  tone = { p = { 1, 2, 3 }, e = { 1, 2, 3 } },
+  all = { p = { 1, 2, 3, 4, 5, 6, 7 }, e = { 1, 2, 3, 4, 5, 6, 7 } },
+  tone_keep_black = { p = { 1, 3 }, e = { 2, 3 } },
+  all_keep_black = { p = { 1, 3, 4, 5, 6, 7 }, e = { 2, 3, 4, 5, 6, 7 } },
+}
+
+-- Finds theta so that the model's measurement equals v on the active numbers.
+-- model = { X = values the node receives, T = what follows the node }.
+-- Levenberg-Marquardt with a numeric Jacobian.
+local function model_invert(model, sets, v, th0, act)
+  local pidx, eidx = act.p, act.e
+  local np = #pidx
+  local th = {}
+  for k = 1, NZ do th[k] = th0[k] end
+  local function resid(t)
+    local z = measure(model.X, sets, theta_to_cdl(t), model.T)
+    local r, e = {}, 0
+    for k = 1, np do
+      r[k] = z[eidx[k]] - v[eidx[k]]
+      e = e + r[k] * r[k]
+    end
+    return r, e
+  end
+  local r, e = resid(th)
+  local lambda = 1e-3
+  for _ = 1, 40 do
+    if e < 1e-11 then break end
+    local Jm = {}
+    for k = 1, np do Jm[k] = {} end
+    for j = 1, np do
+      local q = pidx[j]
+      local h = (th[q] + 1e-3 > TH_HI[q]) and -1e-3 or 1e-3
+      local keep = th[q]
+      th[q] = keep + h
+      local r2 = resid(th)
+      th[q] = keep
+      for k = 1, np do Jm[k][j] = (r2[k] - r[k]) / h end
+    end
+    local JtJ, g = {}, {}
+    for a = 1, np do
+      JtJ[a] = {}
+      for b = 1, np do
+        local s = 0
+        for k = 1, np do s = s + Jm[k][a] * Jm[k][b] end
+        JtJ[a][b] = s
+      end
+      local s = 0
+      for k = 1, np do s = s + Jm[k][a] * r[k] end
+      g[a] = -s
+    end
+    local improved = false
+    for _ = 1, 10 do
+      local A = {}
+      for a = 1, np do
+        A[a] = {}
+        for b = 1, np do A[a][b] = JtJ[a][b] end
+        A[a][a] = A[a][a] * (1 + lambda) + 1e-10
+      end
+      local d = gauss_solve(A, g)
+      if d then
+        local t2 = {}
+        for k = 1, NZ do t2[k] = th[k] end
+        for k = 1, np do
+          local q = pidx[k]
+          t2[q] = clamp(th[q] + clamp(d[k], -0.3, 0.3), TH_LO[q], TH_HI[q])
+        end
+        local r2, e2 = resid(t2)
+        if e2 < e then
+          local gain = e - e2
+          th, r, e = t2, r2, e2
+          lambda = mmax(lambda / 5, 1e-9)
+          improved = gain > 1e-13
+          break
+        end
+      end
+      lambda = lambda * 6
+    end
+    if not improved then break end
+  end
+  return th
+end
+
+-- Levels the darkest / median / brightest pixels should end up at.
+local function tone_targets(z0, keep_black)
+  local Tb = z0[1] + AYAR.siyah_gucu * (AYAR.hedef_siyah - z0[1])
+  if keep_black then Tb = z0[1] end
+  local Tw = z0[3] + AYAR.beyaz_gucu * (AYAR.hedef_beyaz - z0[3])
+  local span = z0[3] - z0[1]
+  local gain = clamp((Tw - Tb) / span, AYAR.min_kontrast, AYAR.max_kontrast)
+  Tw = Tb + gain * span
+  if Tw > 1 then Tb, Tw = Tb - (Tw - 1), 1 end
+  -- where the median lands with a straight line between black and white ...
+  local t = clamp((z0[2] - z0[1]) / span, 0.02, 0.98)
+  local m1 = Tb + t * (Tw - Tb)
+  -- ... pulled part of the way to the wanted mid level, as a bounded gamma change
+  local want = clamp(m1 + AYAR.orta_gucu * (AYAR.hedef_orta - m1), Tb + 0.02 * (Tw - Tb), Tb + 0.98 * (Tw - Tb))
+  local g = clamp(math.log((want - Tb) / (Tw - Tb)) / math.log(t), 0.7, 1.5)
+  return { Tb, Tb + (Tw - Tb) * t ^ g, Tw }
+end
+
+-- All 7 targets. They describe the picture that the correction would give
+-- if the node worked directly on the picture that is seen: the tone levels,
+-- and for colour whatever the near-grey pixels show after the tone change
+-- alone, minus the part of it that is judged to be a cast. Without a
+-- trustworthy cast that is exactly an identical correction on R, G and B.
+-- Returns the targets, the theta that reaches them in that reference model,
+-- and how colourful the reference result is.
+local function make_targets(S0, sets, tone, keep_black)
+  local ref = { X = S0, T = nil }
+  local want = { tone[1], tone[2], tone[3], 0, 0, 0, 0 }
+  local th_tone = model_invert(ref, sets, want, TH_IDENT, keep_black and ACT.tone_keep_black or ACT.tone)
+  local zt = measure(S0, sets, theta_to_cdl(th_tone))
+  local cs, cu = sets.neutral[1].conf, sets.neutral[2].conf
+  local wb = AYAR.wb_gucu
+  -- shadows follow the main cast when they have no estimate of their own
+  local spill = (1 - cs) * cu * mmin(1, tone[1] / EPS) * KS / KU
+  want[4] = zt[4] - wb * (cs * zt[4] + spill * zt[6])
+  want[5] = zt[5] - wb * (cs * zt[5] + spill * zt[7])
+  want[6] = zt[6] * (1 - wb * cu)
+  want[7] = zt[7] * (1 - wb * cu)
+  local th = model_invert(ref, sets, want, th_tone, keep_black and ACT.all_keep_black or ACT.all)
+  local cdl = theta_to_cdl(th)
+  local target = measure(S0, sets, cdl, nil, true)   -- what an export of that correction shows
+  if keep_black then target[1] = want[1] end
+
+  -- the same pixels after that correction, to know how colourful the result should be
+  local idx, sum = sets.colour, 0
+  for j = 1, #idx do
+    local i = idx[j]
+    local function ch(v, c)
+      v = v * cdl.s[c] + cdl.o[c]
+      return (v <= 0) and 0 or mmin(1, v ^ cdl.p[c])
+    end
+    local cr, cb = chroma_of(ch(S0.R[i], 1), ch(S0.G[i], 2), ch(S0.B[i], 3))
+    sum = sum + sqrt(cr * cr + cb * cb)
+  end
+  return target, th, sum / #idx
+end
+
+------------------------------------------------------------------------------
+-- Learning what follows the node.
+--
+-- Every export after the first shows the same pixels under a known CDL. If a
+-- per-channel curve sits after the node (LUT, log-to-display transform, colour
+-- management), then for U = "display value -> value at the node":
+--     U(seen with the CDL) = CDL(U(seen without it))
+-- U is fitted to that as a monotonic piecewise linear curve.
+------------------------------------------------------------------------------
+local CH = { "R", "G", "B" }
+
+local function fit_u(u0, exports, n)
+  -- pairs (value without CDL, value with CDL), binned by the first
+  local rows = {}
+  local S0 = exports[1].S
+  local NB = 48
+  for j = 2, #exports do
+    local cdl = exports[j].cdl
+    for c = 1, 3 do
+      local A0, Aj = S0[CH[c]], exports[j].S[CH[c]]
+      local sa, sb, cnt = {}, {}, {}
+      for k = 1, NB do sa[k], sb[k], cnt[k] = 0, 0, 0 end
+      for i = 1, n do
+        local a, b = A0[i], Aj[i]
+        if a > CLIP_LO and a < CLIP_HI and b > CLIP_LO and b < CLIP_HI then
+          local k = mmin(floor(knot_pos(a) * NB), NB - 1) + 1
+          sa[k], sb[k], cnt[k] = sa[k] + a, sb[k] + b, cnt[k] + 1
+        end
+      end
+      for k = 1, NB do
+        if cnt[k] >= 5 then
+          rows[#rows + 1] = { a = sa[k] / cnt[k], b = sb[k] / cnt[k], s = cdl.s[c], o = cdl.o[c], p = cdl.p[c] }
+        end
+      end
+    end
+  end
+  if #rows < 12 then return u0 end
+
+  local SMOOTH = 0.1
+  for _, row in ipairs(rows) do
+    row.ka, row.fa = hat(row.a)
+    row.kb, row.fb = hat(row.b)
+  end
+  local function cost(u)
+    local e = 0
+    for _, row in ipairs(rows) do
+      local ua = u[row.ka] + row.fa * (u[row.ka + 1] - u[row.ka])
+      local ub = u[row.kb] + row.fb * (u[row.kb + 1] - u[row.kb])
+      local base = ua * row.s + row.o
+      local r = ub - ((base <= 0) and 0 or base ^ row.p)
+      e = e + r * r
+    end
+    for k = 2, UK - 1 do
+      local r = u[k - 1] - 2 * u[k] + u[k + 1]
+      e = e + SMOOTH * r * r
+    end
+    return e
+  end
+
+  local u = {}
+  for k = 1, UK do u[k] = u0[k] end
+  local e = cost(u)
+  local lambda = 1e-3
+  for _ = 1, 30 do
+    local A, g = {}, {}
+    for a = 1, UK do
+      A[a], g[a] = {}, 0
+      for b = 1, UK do A[a][b] = 0 end
+    end
+    local function add(idx, val, r, w)   -- one residual row with its few non-zero derivatives
+      for x = 1, #idx do
+        g[idx[x]] = g[idx[x]] - w * val[x] * r
+        for y = 1, #idx do
+          A[idx[x]][idx[y]] = A[idx[x]][idx[y]] + w * val[x] * val[y]
+        end
+      end
+    end
+    for _, row in ipairs(rows) do
+      local ka, fa, kb, fb = row.ka, row.fa, row.kb, row.fb
+      local ua = u[ka] + fa * (u[ka + 1] - u[ka])
+      local ub = u[kb] + fb * (u[kb + 1] - u[kb])
+      local base = ua * row.s + row.o
+      local f, df = 0, 0
+      if base > 0 then
+        f = base ^ row.p
+        df = row.p * row.s * mmax(base, 1e-4) ^ (row.p - 1)
+      end
+      add({ kb, kb + 1, ka, ka + 1 }, { 1 - fb, fb, -df * (1 - fa), -df * fa }, ub - f, 1)
+    end
+    for k = 2, UK - 1 do
+      add({ k - 1, k, k + 1 }, { 1, -2, 1 }, u[k - 1] - 2 * u[k] + u[k + 1], SMOOTH)
+    end
+    local improved = false
+    for _ = 1, 8 do
+      local A2 = {}
+      for a = 1, UK do
+        A2[a] = {}
+        for b = 1, UK do A2[a][b] = A[a][b] end
+        A2[a][a] = A2[a][a] * (1 + lambda) + 1e-9
+      end
+      local d = gauss_solve(A2, g)
+      if d then
+        local u2 = {}
+        for k = 1, UK do u2[k] = u[k] + d[k] end
+        for k = 2, UK do u2[k] = mmax(u2[k], u2[k - 1] + 1e-5) end
+        local e2 = cost(u2)
+        if e2 < e then
+          improved = (e - e2) > 1e-9 * (1 + e)
+          u, e = u2, e2
+          lambda = mmax(lambda / 5, 1e-9)
+          break
+        end
+      end
+      lambda = lambda * 6
+    end
+    if not improved then break end
+  end
+  return u
+end
+
+-- Values the node receives, for every sample. A pixel that was clipped in the
+-- first export is recovered from a later export in which it is visible.
+local function node_values(u, exports, n)
+  local S0 = exports[1].S
+  local X = {}
+  for c = 1, 3 do
+    local A0, out = S0[CH[c]], {}
+    for i = 1, n do
+      local a = A0[i]
+      local x = u_eval(u, a)
+      if a <= CLIP_LO or a >= CLIP_HI then
+        for j = #exports, 2, -1 do
+          local b = exports[j].S[CH[c]][i]
+          if b > CLIP_LO and b < CLIP_HI then
+            local cdl = exports[j].cdl
+            local seen = (mmax(u_eval(u, b), 0) ^ (1 / cdl.p[c]) - cdl.o[c]) / cdl.s[c]
+            if a <= CLIP_LO then x = mmin(x, seen) else x = mmax(x, seen) end
+            break
+          end
+        end
+      end
+      out[i] = x
+    end
+    X[CH[c]] = out
+  end
+  return X
+end
+
+------------------------------------------------------------------------------
+-- Resolve access
+------------------------------------------------------------------------------
+local function fmt3(t) return string.format("%.5f %.5f %.5f", t[1], t[2], t[3]) end
+
+local function set_cdl(item, cdl)
+  local ok, res = pcall(function()
+    return item:SetCDL({
+      NodeIndex = tostring(AYAR.node),
+      Slope = fmt3(cdl.s),
+      Offset = fmt3(cdl.o),
+      Power = fmt3(cdl.p),
+      Saturation = string.format("%.4f", cdl.sat or 1),
+    })
+  end)
+  return ok and res ~= false and res ~= nil
+end
+
+local function tmp_dir()
+  local d = os.getenv("TMPDIR") or os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
+  local last = d:sub(-1)
+  if last ~= "/" and last ~= "\\" then d = d .. (d:find("\\", 1, true) and "\\" or "/") end
+  return d
+end
+
+local EXPORT_FORMATS = { "ppm", "bmp", "tif", "dpx" }
+local export_ext, export_seq = nil, 0
+
+local function export_frame(project)
+  local order = export_ext and { export_ext } or EXPORT_FORMATS
+  local last_err = "kare disa aktarilamadi (Color sayfasi acik ve goruntu gorunur olmali)"
+  for _, ext in ipairs(order) do
+    export_seq = export_seq + 1
+    local base = string.format("%sakilli_primary_%d_%d", tmp_dir(), os.time(), export_seq)
+    local path = base .. "." .. ext
+    wait(AYAR.bekleme)
+    local ok, res = pcall(function() return project:ExportCurrentFrameAsStill(path) end)
+    local img, err
+    if ok and res then
+      img, err = read_image(path)
+    elseif not ok then
+      err = tostring(res)
+      if err:find("ExportCurrentFrameAsStill", 1, true) then
+        err = "bu Resolve surumunde kare disa aktarma komutu yok, daha yeni bir surum gerekir"
+      end
+    end
+    os.remove(path)
+    os.remove(base .. ".drx")
+    os.remove(path .. ".drx")
+    if img then
+      export_ext = ext
+      return img
+    end
+    if err then last_err = err end
+  end
+  return nil, last_err
+end
+
+-- "HH:MM:SS:FF" for an absolute timeline frame number
+local function frame_to_tc(frame, fps, drop)
+  local base = floor(fps + 0.5)
+  local sep = ":"
+  if drop and (base == 30 or base == 60) then
+    local df = base / 15                         -- 2 frames at 29.97, 4 at 59.94
+    local per_min = base * 60 - df
+    local per_10min = base * 600 - df * 9
+    local d, m = floor(frame / per_10min), frame % per_10min
+    if m > df then
+      frame = frame + df * 9 * d + df * floor((m - df) / per_min)
+    else
+      frame = frame + df * 9 * d
+    end
+    sep = ";"
+  end
+  local ff = frame % base
+  local s = floor(frame / base)
+  return string.format("%02d:%02d:%02d%s%02d", floor(s / 3600) % 24, floor(s / 60) % 60, s % 60, sep, ff)
+end
+M._frame_to_tc = frame_to_tc
+
+local function goto_tc(timeline, tc)
+  local ok = timeline:SetCurrentTimecode(tc)
+  if not ok and tc:find(";", 1, true) then
+    ok = timeline:SetCurrentTimecode((tc:gsub(";", ":")))
+  end
+  return ok
+end
+
+local function same_item(a, b)
+  if not a or not b then return false end
+  local ok, res = pcall(function()
+    return a:GetStart() == b:GetStart() and a:GetEnd() == b:GetEnd() and a:GetName() == b:GetName()
+  end)
+  return ok and res
+end
+
+local function backup_version(item)
+  for i = 1, 30 do
+    local name = (i == 1) and AYAR.versiyon_adi or (AYAR.versiyon_adi .. " " .. i)
+    local ok, res = pcall(function() return item:AddVersion(name, 0) end)
+    if ok and res then return name end
+  end
+  return nil
+end
+
+------------------------------------------------------------------------------
+-- One clip
+------------------------------------------------------------------------------
+local function approx_kelvin(q)   -- q: how a surface that should be grey is rendered (display RGB, relative)
+  local r, g, b = mmax(q[1], 1e-3) ^ 2.4, mmax(q[2], 1e-3) ^ 2.4, mmax(q[3], 1e-3) ^ 2.4
+  local X = 0.4124 * r + 0.3576 * g + 0.1805 * b
+  local Y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  local Z = 0.0193 * r + 0.1192 * g + 0.9505 * b
+  local x, y = X / (X + Y + Z), Y / (X + Y + Z)
+  local n = (x - 0.3320) / (0.1858 - y)
+  return 449 * n ^ 3 + 3525 * n ^ 2 + 6823.3 * n + 5520.33
+end
+
+-- ctx: { project, timeline }.  tcs: timecodes to measure, or nil to use the
+-- frame under the playhead. Returns "ok" | "skip" | "error", message.
+local function process_clip(ctx, item, tcs)
+  local grids = {}
+  local function capture()
+    local S = { n = 0, R = {}, G = {}, B = {} }
+    for f = 1, (tcs and #tcs or 1) do
+      if tcs and not goto_tc(ctx.timeline, tcs[f]) then
+        return nil, "playhead " .. tcs[f] .. " konumuna gidemedi"
+      end
+      local img, err = export_frame(ctx.project)
+      if not img then return nil, err end
+      if not grids[f] then
+        grids[f] = build_grid(img)
+        if not grids[f] then return nil, "kare cok kucuk" end
+      elseif grids[f].w ~= img.w or grids[f].h ~= img.h then
+        return nil, "kare boyutu degisti"
+      end
+      sample_into(img, grids[f], S)
+    end
+    return S
+  end
+
+  if not set_cdl(item, IDENT) then
+    return "error", string.format("node %d'e CDL yazilamadi (node yok ya da klip kilitli olabilir)", AYAR.node)
+  end
+  local S0, err = capture()
+  if not S0 then return "error", err end
+
+  local sets = build_sets(S0)
+  local z0 = measure(S0, sets)
+  if z0[3] - z0[1] < 0.04 then
+    return "skip", "goruntu duz ya da siyah, dokunulmadi"
+  end
+  -- Blacks that are already clipped at zero hold no detail: lifting them only
+  -- turns them grey, so they are left where they are.
+  local keep_black = z0[1] < CLIP_LO
+  local act = keep_black and ACT.all_keep_black or ACT.all
+  local tone = tone_targets(z0, keep_black)
+
+  -- model: what the node receives (X) and what follows it (T). It starts as
+  -- "the node works directly on the picture that is seen" and is corrected
+  -- from the exports whenever the picture answers differently.
+  local exports = { { cdl = IDENT, S = S0 } }
+  local u = nil
+  local model = { X = S0, T = nil }
+  local target, th, colour_ref = make_targets(S0, sets, tone, keep_black)
+  local bias = { 0, 0, 0, 0, 0, 0, 0 }      -- part of the answer the model cannot explain
+  local function err_now(z)
+    local F, e = {}, 0
+    for k = 1, NZ do F[k] = z[k] - target[k] end
+    for _, k in ipairs(act.e) do e = mmax(e, abs(F[k])) end
+    return e, F
+  end
+  local best = { cdl = IDENT, err = err_now(z0), S = S0 }
+  local applied, turns, stalled = IDENT, 0, 0
+  -- A correction that pushes the blacks or whites into clipping teaches
+  -- nothing about how far it overshot. Then the next try goes half way back
+  -- to the last theta that did not clip.
+  local safe_th, crushed_th = TH_IDENT, nil
+  local white_free = z0[3] <= CLIP_HI
+
+  for it = 1, AYAR.max_tur do
+    if best.err <= AYAR.tolerans then break end
+    if crushed_th then
+      local mid = {}
+      for k = 1, NZ do mid[k] = 0.5 * (safe_th[k] + crushed_th[k]) end
+      th = mid
+    elseif it > 1 then
+      local v = {}
+      for k = 1, NZ do v[k] = target[k] - bias[k] end
+      th = model_invert(model, sets, v, th, act)
+    end
+    local cdl = theta_to_cdl(th)
+    if not set_cdl(item, cdl) then return "error", "CDL yazilamadi" end
+    applied = cdl
+    local S
+    S, err = capture()
+    if not S then break end
+    local z = measure(S, sets)
+    turns = it
+
+    if it == 1 then
+      -- the picture must react to the node; if not, give Resolve a moment and look again
+      local function moved()
+        local m = 0
+        for k = 1, NZ do m = mmax(m, abs(z[k] - z0[k])) end
+        return m > 1e-7
+      end
+      if not moved() then
+        wait(0.4)
+        S, err = capture()
+        if not S then break end
+        z = measure(S, sets)
+        if not moved() then
+          set_cdl(item, IDENT)
+          return "error", string.format("node %d goruntuyu degistirmiyor (node kapali olabilir)", AYAR.node)
+        end
+      end
+    end
+    exports[#exports + 1] = { cdl = cdl, S = S }
+
+    local e, F = err_now(z)
+    if os.getenv("AKILLI_PRIMARY_DEBUG") then
+      print(string.format("    tur %d: sapma %.4f  F = %+.3f %+.3f %+.3f | %+.3f %+.3f | %+.3f %+.3f", it, e,
+        F[1], F[2], F[3], F[4], F[5], F[6], F[7]))
+    end
+    local crushed = (not keep_black and z[1] < CLIP_LO and target[1] > 0.01)
+      or (white_free and z[3] > CLIP_HI and target[3] < 0.985)
+    if crushed then crushed_th = th else safe_th, crushed_th = th, nil end
+    stalled = (crushed or e < 0.9 * best.err) and 0 or stalled + 1
+    if e < best.err then best = { cdl = cdl, err = e, S = S } end
+    if e <= AYAR.tolerans or stalled >= 2 then break end
+
+    -- the model was wrong: learn from all exports what follows the node
+    u = fit_u(u or u_identity(), exports, S0.n)
+    model = { X = node_values(u, exports, S0.n), T = u }
+    local zp = measure(model.X, sets, cdl, model.T)
+    for k = 1, NZ do bias[k] = z[k] - zp[k] end
+  end
+
+  if turns == 0 and err then
+    set_cdl(item, IDENT)
+    return "error", err
+  end
+
+  -- Saturation. A tone change made before a LUT or in a log working space
+  -- changes saturation differently than the same change made on the picture
+  -- that is seen; bring it back to what the reference result would have.
+  local final = { s = best.cdl.s, o = best.cdl.o, p = best.cdl.p, sat = AYAR.doygunluk }
+  local sat_note = ""
+  if u and best.S ~= S0 and colour_ref > 0.004 then
+    local want = colour_ref * AYAR.doygunluk
+    local have = colourfulness(best.S, sets)
+    if have > 0.004 then
+      final.sat = clamp(want / have, 0.4, 2.0)
+      if abs(final.sat - 1) > 0.05 and set_cdl(item, final) then
+        applied = final
+        local S2 = capture()
+        local have2 = S2 and colourfulness(S2, sets) or 0
+        if have2 > 0.004 and abs(have2 / want - 1) > 0.04 then
+          final = { s = final.s, o = final.o, p = final.p, sat = clamp(final.sat * want / have2, 0.4, 2.0) }
+        end
+        sat_note = string.format(" | Sat %.3f", final.sat)
+      else
+        final.sat = AYAR.doygunluk
+      end
+    end
+  end
+  best.cdl = final
+
+  if applied ~= best.cdl then
+    if not set_cdl(item, best.cdl) then return "error", "CDL yazilamadi" end
+  end
+
+  local c = best.cdl
+  local msg = string.format("Slope %.3f %.3f %.3f | Offset %+.4f %+.4f %+.4f | Power %.3f",
+    c.s[1], c.s[2], c.s[3], c.o[1], c.o[2], c.o[3], c.p[1]) .. sat_note
+  local info = string.format("siyah %.3f>%.3f  orta %.3f>%.3f  beyaz %.3f>%.3f",
+    z0[1], target[1], z0[2], target[2], z0[3], target[3])
+  if keep_black then
+    info = string.format("siyah kirpik (dokunulmadi)  orta %.3f>%.3f  beyaz %.3f>%.3f", z0[2], target[2], z0[3], target[3])
+  end
+  local cu = sets.neutral[2].conf
+  if cu > 0.15 and AYAR.wb_gucu > 0 then
+    local rr, rb = z0[6] / KU, z0[7] / KU
+    local rg = -(LR * rr + LB * rb) / LG
+    local kelvin = floor(approx_kelvin({ 1 + rr, 1 + rg, 1 + rb }) / 50 + 0.5) * 50
+    local look = {}
+    if rr - rb > 0.04 then look[#look + 1] = "sicak" elseif rr - rb < -0.04 then look[#look + 1] = "soguk" end
+    local tint = rg - 0.5 * (rr + rb)
+    if tint > 0.03 then look[#look + 1] = "yesil" elseif tint < -0.03 then look[#look + 1] = "magenta" end
+    if #look == 0 then look[1] = "notr" end
+    info = info .. string.format("  |  notrler yaklasik %dK gorunuyordu (%s), beyaz ayari %%%d uygulandi",
+      kelvin, table.concat(look, "+"), floor(AYAR.wb_gucu * cu * 100 + 0.5))
+  elseif AYAR.wb_gucu > 0 then
+    info = info .. "  |  guvenilir notr bolge yok, renk dengesine dokunulmadi"
+  end
+  if best.err > AYAR.tolerans * 3 then
+    info = info .. string.format("  |  hedefe tam oturmadi (sapma %.3f)", best.err)
+  end
+  return "ok", msg .. "\n      " .. info .. string.format("  [%d tur]", turns)
+end
+
+------------------------------------------------------------------------------
+-- Entry point
+------------------------------------------------------------------------------
+local function get_resolve()
+  if resolve then return resolve end
+  local ok, r = pcall(function() return Resolve() end)
+  if ok and r then return r end
+  ok, r = pcall(function() return bmd.scriptapp("Resolve") end)
+  if ok and r then return r end
+  return nil
+end
+
+local function item_name(item)
+  local ok, name = pcall(function() return item:GetName() end)
+  return ok and name or "?"
+end
+
+local function prepare(item)
+  if not AYAR.yedek_versiyon then return end
+  local name = backup_version(item)
+  if not name then
+    say("  uyari: yedek versiyon acilamadi, mevcut versiyonun uzerine yaziliyor")
+  end
+end
+
+function M.run(mod)
+  local rv = get_resolve()
+  if not rv then say("Resolve'a baglanilamadi. Scripti Workspace > Scripts menusunden calistirin."); return end
+  local project = rv:GetProjectManager():GetCurrentProject()
+  local timeline = project and project:GetCurrentTimeline()
+  if not timeline then say("Acik bir timeline yok."); return end
+
+  local page_ok, page = pcall(function() return rv:GetCurrentPage() end)
+  if not page_ok or page ~= "color" then
+    pcall(function() rv:OpenPage("color") end)
+    wait(1.0)
+  end
+
+  local ctx = { project = project, timeline = timeline }
+  local t0 = os.time()
+
+  if mod == "sifirla" then
+    local item = timeline:GetCurrentVideoItem()
+    if not item then say("Playhead altinda klip yok."); return end
+    if set_cdl(item, IDENT) then
+      say("%s: node %d sifirlandi (Slope 1, Offset 0, Power 1).", item_name(item), AYAR.node)
+    else
+      say("%s: node %d sifirlanamadi.", item_name(item), AYAR.node)
+    end
+    return
+  end
+
+  if mod == "klip" then
+    local item = timeline:GetCurrentVideoItem()
+    if not item then say("Playhead altinda klip yok."); return end
+    say("%s (playhead'in oldugu kare olculuyor)...", item_name(item))
+    prepare(item)
+    local ok, status, msg = pcall(process_clip, ctx, item, nil)
+    if not ok then status, msg = "error", tostring(status) end
+    say("  %s: %s", (status == "ok" and "TAMAM") or (status == "skip" and "ATLANDI") or "HATA", msg)
+    return
+  end
+
+  -- whole timeline
+  local fps = tonumber(timeline:GetSetting("timelineFrameRate")) or 24
+  local dropv = timeline:GetSetting("timelineDropFrameTimecode")
+  local drop = (dropv == "1" or dropv == 1 or dropv == true)
+  local home_tc = timeline:GetCurrentTimecode()
+  local done, skipped, failed = 0, 0, 0
+  say("Timeline: %s", tostring(timeline:GetName()))
+  for tr = 1, (timeline:GetTrackCount("video") or 0) do
+    local items = timeline:GetItemListInTrack("video", tr) or {}
+    for idx = 1, #items do
+      local item = items[idx]
+      local label = string.format("V%d #%d %s", tr, idx, item_name(item))
+      local status, msg
+      local has_media = pcall(function() return item:GetMediaPoolItem() end) and item:GetMediaPoolItem() ~= nil
+      if not has_media then
+        status, msg = "skip", "kaynak medyasi yok (baslik, generator vb.)"
+      else
+        local start, dur = item:GetStart(), item:GetDuration()
+        local tcs = {}
+        for _, frac in ipairs(AYAR.ornek_kareler) do
+          local f = start + clamp(floor(dur * frac), 0, mmax(0, dur - 1))
+          tcs[#tcs + 1] = frame_to_tc(f, fps, drop)
+        end
+        if not goto_tc(timeline, tcs[1]) then
+          status, msg = "error", "playhead " .. tcs[1] .. " konumuna gidemedi"
+        elseif not same_item(timeline:GetCurrentVideoItem(), item) then
+          status, msg = "skip", "bu noktada goruntude baska bir klip var (ust track ya da kapali klip)"
+        else
+          prepare(item)
+          local ok
+          ok, status, msg = pcall(process_clip, ctx, item, tcs)
+          if not ok then status, msg = "error", tostring(status) end
+        end
+      end
+      if status == "ok" then
+        done = done + 1
+        say("%s\n      %s", label, msg)
+      elseif status == "skip" then
+        skipped = skipped + 1
+        say("%s: ATLANDI - %s", label, msg)
+      else
+        failed = failed + 1
+        say("%s: HATA - %s", label, msg)
+      end
+    end
+  end
+  if home_tc then pcall(function() timeline:SetCurrentTimecode(home_tc) end) end
+  say("Bitti: %d klip ayarlandi, %d atlandi, %d hata. Sure: %d sn.", done, skipped, failed, os.time() - t0)
+end
+
+return M
