@@ -1,0 +1,150 @@
+/* Monitör profilleri. Her teknik satırın türü yazılı:
+   r = üreticinin yayını, o = bağımsız ölçüm, h = yayımlanmış sayılardan hesap, v = varsayım. */
+(function (root) {
+  'use strict';
+  const SRC = {
+    sony:   ['Sony teknik sayfası', 'https://pro.sony/ue_US/products/broadcastpromonitors/bvm-hx3110'],
+    sonypdf: ['Sony teknik PDF', 'https://pro.sony/en_BE/pdf/bvm-hx3110'],
+    sonyman: ['Sony kullanım kılavuzu', 'https://www.sony.com/electronics/support/res/manuals/5054/5bb4d82a422ff98cf0482c682d7e7643/50542151M.pdf'],
+    hx310:  ['Sony BVM-HX310 sayfası', 'https://pro.sony/ue_US/pdf/bvm-hx310'],
+    cg1:    ['EIZO CG1 sayfası', 'https://www.eizoglobal.com/products/coloredge/cg1/index.html'],
+    cg1pdf: ['EIZO CG1 veri sayfası', 'https://cdn.eizo.eu/fileadmin/datasheet/PROMINENCE_CG1_en-EN.pdf'],
+    cg1news: ['EIZO CG1 duyurusu', 'https://www.eizo.eu/newsroom/newsroom-detail/coloredge-prominence-cg1'],
+    cg27s:  ['EIZO CG2700S kılavuzu', 'https://www.eizoglobal.com/support/db/files/manuals/03V60020C1/UM-CG2700S-en-US-03V60020C1.pdf'],
+    cg27:   ['EIZO CG2700X veri sayfası', 'https://www.eizo.eu/fileadmin/datasheet/CG2700X_en-EN.pdf'],
+    cg27man: ['EIZO CG2700X kılavuzu', 'https://www.eizoglobal.com/support/db/files/manuals/03V60124B1/UM-CG2700X-en-US-03V60124B1.pdf'],
+    prad:   ['PRAD testi', 'https://cdn.eizo.de/fileadmin/Media_Content/Awards/international-en/ColorEdge/CG2700X/PRAD_Review_CG2700X_EN.pdf'],
+    guide:  ['Guide Gestion des Couleurs', 'https://www.guide-gestion-des-couleurs.com/test-ecran-eizo-cg2700x.html'],
+    dcw:    ['Digital Camera World', 'https://www.digitalcameraworld.com/reviews/eizo-coloredge-cg2700x'],
+    fsi:    ['FSI XMP310 sayfası', 'https://flandersscientific.com/products/XMP310'],
+    fsitech: ['FSI teknik özet', 'https://flandersscientific.com/uploads/media/XMP310TechnicalOverview.pdf'],
+    fsiman: ['FSI XMP kılavuzu', 'https://flandersscientific.com/uploads/manuals/XMP-Manual.pdf'],
+    fsiabl: ['FSI ABL anlatımı', 'https://flandersscientific.com/vlogs/proprietary-adaptive-apl-algorithm']
+  };
+  const DEF = { gamut: '709', eotf: '2.4', white: 'D65', lw: 100 };
+
+  const MONITORS = [
+    {
+      id: 'hx3110', maker: 'Sony', name: 'BVM-HX3110', panel: 'LCD, çift katmanlı', diag: 30.5,
+      px: [4096, 2160], mm: [685.7, 361.6], maxNits: 1000,
+      black: { type: 'fixed', nits: 0.001, cr: 1e6, guess: true },
+      abl: { win: 10, peak: 4000, full: 1000 },
+      reflect: 0.011, def: DEF,
+      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'D50', 'D60', 'D93', 'DCI'],
+      lead: 'SDR’de tepe parlaklığının kırkta biriyle çalışır. 100 nit beyaz, tam ekranda bile 1.000 nit veren bir panel için sınırdan çok uzaktır; görüntü ne kadar parlak olursa olsun parlaklık düşmez.',
+      points: [
+        ['Renk', 'BT.709 modunda primerler Rec.709’a eşlenir; kapsama %100. Doygun kırmızı, yeşil ve mavi diğer üç monitörle aynı noktaya düşer.'],
+        ['Siyah', 'Sony bu model için kontrast oranı yayımlamıyor. Simülasyon, önceki model HX310’un 1.000.000:1 değerini 1.000 nit’e uygular: 0,001 nit. Gerçek cihaz bundan daha iyi olabilir.'],
+        ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir.']
+      ],
+      spec: [
+        ['Panel', 'α-Si TFT aktif matris LCD; çift katmanlı, yansıma önleyici', 'r', 'sony'],
+        ['Görüntü alanı', '30,5 inç, 685,7 × 361,6 mm', 'r', 'sonypdf'],
+        ['Çözünürlük', '4096 × 2160, 17:9', 'r', 'sonypdf'],
+        ['Tepe parlaklık', '4.000 nit (%10 pencere), 1.000 nit (tam beyaz)', 'r', 'sony'],
+        ['Kontrast', '1.000.000:1 (HX310’dan alındı; HX3110 için yayımlanmamış)', 'v', 'hx310'],
+        ['Simüle edilen siyah', '0,001 nit', 'v', 'hx310'],
+        ['Rec.709 kapsaması', '%100', 'r', 'sony'],
+        ['Renk uzayları', 'BT.2020, BT.709, EBU, SMPTE-C, DCI-P3, S-Gamut3, S-Gamut3.Cine', 'r', 'sony'],
+        ['EOTF', '2.2, 2.4, 2.6, CRT, 2.4 (HDR), S-Log3, PQ, HLG', 'r', 'sony'],
+        ['Renk sıcaklığı', 'D50, D60, D65, D93, DCI, 10 kullanıcı ayarı', 'r', 'sony'],
+        ['Görüş açısı', '89° her yönde (kontrast 10:1 üstü)', 'r', 'sony'],
+        ['Kendi araçları', 'Dalga formu, vektörskop, renk skalası göstergesi, false color, kullanıcı LUT’u, çoklu görüntü', 'r', 'sonyman']
+      ]
+    },
+    {
+      id: 'cg1', maker: 'EIZO', name: 'ColorEdge PROMINENCE CG1', panel: 'IPS LCD', diag: 30.5,
+      px: [4096, 2160], mm: [685.7, 361.6], maxNits: 1000,
+      black: { type: 'fixed', nits: 0.001, cr: 1e6 }, abl: null,
+      reflect: 0.011, def: DEF,
+      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
+      lead: 'EIZO, bu panelde bölgesel karartma ve parlaklık sınırlayıcı (ABL) olmadığını söylüyor. Rec.709 işinde bunun karşılığı şu: karanlık karede parlak bir nokta, çevresindeki siyahı kaldırmaz.',
+      points: [
+        ['Renk', 'BT.709 ön ayarının yanında BT.709 Clipping modu var: BT.2020 görüntüyü 709 sınırında keserek HDTV’de nasıl görüneceğini gösterir. Kaynak zaten 709 ise bu mod bir şey değiştirmez.'],
+        ['Siyah', '1.000 nit ve 1.000.000:1 birlikte 0,001 nit eder. SDR’de arka ışık kısılırsa siyah daha da iner; EIZO bunu yayımlamadığı için üst sınır kullanıldı.'],
+        ['Kadraj', 'HX3110 ile aynı ölçüde 17:9 panel. İki monitörün SDR simülasyonu bu yüzden pratikte aynı görünür.']
+      ],
+      spec: [
+        ['Panel', 'IPS, geniş gamut LED arka ışık', 'r', 'cg1pdf'],
+        ['Görüntü alanı', '30,5 inç, 685,7 × 361,6 mm', 'r', 'cg1'],
+        ['Çözünürlük', '4096 × 2160, 17:9', 'r', 'cg1'],
+        ['Parlaklık', '1.000 nit (tipik), ABL yok, bölgesel karartma yok', 'r', 'cg1'],
+        ['Kontrast', '1.000.000:1 (tipik)', 'r', 'cg1pdf'],
+        ['Simüle edilen siyah', '0,001 nit (1.000 nit ÷ 1.000.000)', 'h', 'cg1pdf'],
+        ['DCI-P3 kapsaması', '%100 (veri sayfası), %98 (duyuru); EIZO’nun iki kaynağı çelişiyor', 'r', 'cg1news'],
+        ['Rec.709 ön ayarı', '100 nit, D65, gamma 2.4 (kardeş model CG2700S’in kılavuzundan)', 'v', 'cg27s'],
+        ['Ön ayarlar', 'BT.709, BT.2020, DCI-P3, PQ_THEATER, PQ_DCI-P3, PQ_BT.2100, HLG_BT.2100, Calibration, SYNC_SIGNAL', 'r', 'cg1pdf'],
+        ['Tepki süresi', '12 ms (griden griye)', 'r', 'cg1'],
+        ['Görüş açısı', '178° / 178°', 'r', 'cg1'],
+        ['Kendi araçları', 'Dahili kalibrasyon sensörü, 24 bit LUT, 3D LUT, homojenlik düzeltme (DUE), gamut ve parlaklık uyarısı', 'r', 'cg1pdf']
+      ]
+    },
+    {
+      id: 'cg2700x', maker: 'EIZO', name: 'ColorEdge CG2700X', panel: 'IPS LCD', diag: 27,
+      px: [3840, 2160], mm: [596.2, 335.3], maxNits: 500,
+      black: { type: 'ratio', cr: 1350 }, abl: null,
+      reflect: 0.011, def: Object.assign({ due: 'uni' }, DEF),
+      due: [{ id: 'uni', name: 'Homojenlik öncelikli', cr: 1350 }, { id: 'bri', name: 'Kapalı', cr: 1500 }],
+      gamuts: ['709', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.35', '2.4', '2.6', 'srgb', '1886'], whites: ['D65', 'D50', 'D93'],
+      lead: 'Dört monitör içinde Rec.709’da gözle ayrılan tek model. Renkler aynıdır; fark siyahta. Tek katmanlı IPS panelin siyahı 100 nit’te yaklaşık 0,07 nit’tir ve en koyu tonların altına gri bir taban koyar.',
+      points: [
+        ['Renk', 'BT.709 kapsaması %100. Orta tonlarda ve doygun renklerde diğer üçüyle aynı değeri verir.'],
+        ['Siyah', 'Bağımsız testler 120–139 nit’te 1.352:1 ve 1.387:1 ölçmüş; veri sayfası 1.450:1 diyor. Simülasyon ölçülen değere yakın olan 1.350:1’i kullanır.'],
+        ['EOTF', 'Siyah tabanı yüksek olduğu için saf 2.4 ile BT.1886 bu monitörde belirgin ayrışır. BT.1886 seçince gölge detayı açılır; diğer üçünde fark görülmez.']
+      ],
+      spec: [
+        ['Panel', 'IPS, geniş gamut', 'r', 'cg27'],
+        ['Görüntü alanı', '27 inç, 596,2 × 335,3 mm', 'r', 'cg27man'],
+        ['Çözünürlük', '3840 × 2160, 16:9', 'r', 'cg27'],
+        ['Parlaklık', '500 nit (tipik), önerilen 120 nit', 'r', 'cg27'],
+        ['Kontrast, üretici', '1.450:1', 'r', 'cg27'],
+        ['Kontrast, ölçülen', '1.352:1 (120 nit)', 'o', 'guide'],
+        ['DUE’nin etkisi', 'Yaklaşık 1.500:1’den 1.350:1’e', 'o', 'prad'],
+        ['Parlaklık homojenliği', 'En fazla %3 fark', 'o', 'dcw'],
+        ['Kapsama', 'Rec.709 %100, EBU %100, SMPTE-C %100, Adobe RGB %99, DCI-P3 %98', 'r', 'cg27'],
+        ['Rec.709 ön ayarı', '100 nit, D65, gamma 2.4', 'r', 'cg27man'],
+        ['Gamma seçenekleri', '1.6–2.7, sRGB, EBU (2.35), PQ, HLG', 'r', 'cg27man'],
+        ['Tepki süresi', '13 ms (griden griye)', 'r', 'cg27'],
+        ['Kendi araçları', 'Dahili kalibrasyon sensörü, 16 bit LUT, BT.709 gamut uyarısı, parlaklık uyarısı, üç işaretleyici', 'r', 'cg27man']
+      ]
+    },
+    {
+      id: 'xmp310', maker: 'Flanders Scientific', name: 'XMP310', panel: 'QD-OLED', diag: 31.5,
+      px: [3840, 2160], mm: [697.4, 392.3], maxNits: 1000,
+      black: { type: 'fixed', nits: 0.00067, cr: 1.5e6 },
+      abl: { win: 18, peak: 1000, full: 250 },
+      reflect: 0.011, def: DEF,
+      gamuts: ['709', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
+      lead: 'Grubun yayımlanmış en düşük siyahına sahip: 0,00067 nit. OLED’de her piksel kendi ışığını kıstığı için siyah, parlaklık ayarından etkilenmez.',
+      points: [
+        ['Renk', 'Fabrika ayarı doğrudan Rec709, gamma 2.4 ve video seviyesi 64–940. 709 içinde diğer üçüyle aynı noktayı hedefler.'],
+        ['Parlaklık sınırı', 'Tam beyazda 250 nit verir. 100 nit SDR’de sınırlayıcı (ABL) hiç devreye girmez; parlaklığı 250 nit’in üstüne alıp %100 beyaz pencere açarsanız düşüşü burada görürsünüz.'],
+        ['Oda ışığı', 'Yayımlanmış yansıma oranı %1,1. 10 lüks ortamda bile camdan dönen ışık, panelin kendi siyahının yaklaşık 50 katıdır.']
+      ],
+      spec: [
+        ['Panel', 'QD-OLED', 'r', 'fsi'],
+        ['Görüntü alanı', '31,5 inç, 697 × 392 mm (köşegenden hesap)', 'h', 'fsi'],
+        ['Çözünürlük', '3840 × 2160, 16:9', 'r', 'fsi'],
+        ['Tepe parlaklık', 'Yaklaşık 1.000 nit (L18), 250 nit (tam ekran)', 'r', 'fsi'],
+        ['Siyah', 'Yaklaşık 0,00067 nit', 'r', 'fsitech'],
+        ['Kontrast', 'Yaklaşık 1.500.000:1', 'r', 'fsitech'],
+        ['Kapsama', 'P3’ün tamamı, Rec.2020’nin %80’inden fazlası', 'r', 'fsitech'],
+        ['Rec.709 fabrika ayarı', 'Rec709, gamma 2.4, video 64–940, parlaklık modu 100', 'r', 'fsiman'],
+        ['ABL kipleri', 'Global ve Highlights (oynatıcı Global’i simüle eder)', 'r', 'fsiabl'],
+        ['Yansıma', '%1,1 (SCI)', 'r', 'fsitech'],
+        ['Görüş açısı', '60°’de renk kayması 0,006 Δu’v’ altında (CIE 1976)', 'r', 'fsitech'],
+        ['Kendi araçları', 'Dalga formu, vektörskop, LUM Coloring, Mono, Blue/Red/Green Only, AutoCal, 3D LUT', 'r', 'fsiman']
+      ]
+    }
+  ];
+
+  const NAMES = {
+    gamut: { '709': 'BT.709', ebu: 'EBU', smptec: 'SMPTE-C', p3: 'DCI-P3', '2020': 'BT.2020', adobe: 'Adobe RGB' },
+    eotf: { '2.2': 'Gamma 2.2', '2.35': 'EBU (2.35)', '2.4': 'Gamma 2.4', '2.6': 'Gamma 2.6', srgb: 'sRGB', '1886': 'BT.1886 (kalibrasyon hedefi)' },
+    white: { D65: 'D65', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
+    kind: { r: 'Üretici', o: 'Ölçüm', h: 'Hesap', v: 'Varsayım' }
+  };
+  const api = { MONITORS, SRC, NAMES };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else Object.assign(root.MP = root.MP || {}, api);
+})(typeof window !== 'undefined' ? window : globalThis);

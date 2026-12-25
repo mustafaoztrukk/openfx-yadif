@@ -1,0 +1,403 @@
+(function () {
+  'use strict';
+  const { model: M, MONITORS, SRC, NAMES, PATTERNS, PAT_SIZE, scopes } = MP;
+  const $ = id => document.getElementById(id);
+  const byId = id => MONITORS.find(m => m.id === id);
+  const short = m => m.name.replace('ColorEdge ', '').replace('PROMINENCE ', '');
+  const tr = (x, d) => x.toLocaleString('tr-TR', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  const nit = x => x >= 100 ? tr(x, 0) : x >= 10 ? tr(x, 1) : x >= 1 ? tr(x, 2) : x === 0 ? '0' : x.toLocaleString('tr-TR', { maximumSignificantDigits: 2 });
+  const QUAD = 'karsilastir', KEY = 'rec709-sim-v1';
+
+  // ---------- durum ----------
+  const fresh = () => ({
+    mon: Object.fromEntries(MONITORS.map(m => [m.id, Object.assign({}, m.def)])),
+    host: { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb' },
+    lux: 0, gain: 0, chan: 0, fc: false, cmp: '', split: .5, zoom: 1, cx: .5, cy: .5, mark: '', range: 'auto', wmode: 'parade', pat: 'night', pin: [.042, .6]
+  });
+  let S = fresh();
+  function restore(o) {
+    if (!o || typeof o !== 'object') return;
+    const f = fresh();
+    for (const k in f) if (o[k] !== undefined && typeof o[k] === typeof f[k]) S[k] = f[k] instanceof Object && !Array.isArray(f[k]) ? Object.assign(f[k], o[k]) : o[k];
+    for (const m of MONITORS) {                       // eski kayıtta artık olmayan seçenek varsa fabrikaya dön
+      const s = S.mon[m.id] = Object.assign({}, m.def, S.mon[m.id]);
+      if (!m.gamuts.includes(s.gamut) || !m.eotfs.includes(s.eotf) || !m.whites.includes(s.white)) S.mon[m.id] = Object.assign({}, m.def);
+    }
+  }
+  try { restore(JSON.parse(localStorage.getItem(KEY))); } catch (e) { /* depolama yok */ }
+  const hot = window.claude && window.claude.hot;
+  if (hot) { restore(hot.data); if (hot.snapshot) hot.snapshot(() => S); }
+  let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* yok */ } }, 300); };
+
+  let tab = 'hx3110', apl = 0, dirty = true, scopeDirty = true;
+  const touch = () => { dirty = scopeDirty = true; save(); };
+
+  // ---------- çizici ----------
+  const cv = $('gl'); let R = null;
+  try { R = new MP.Renderer(cv); } catch (e) { say('Bu tarayıcıda WebGL2 çalışmıyor; görüntü çizilemiyor. Güncel Chrome, Edge, Firefox veya Safari deneyin.', true); }
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); say('Ekran kartı bağlantısı koptu. Sayfayı yenileyin.', true); });
+
+  const env = () => ({ mode: S.host.mode, nits: +S.host.nits, cr: +S.host.cr, eotf: S.host.eotf, lux: S.lux, gain: S.gain, p3: !!(R && R.p3) });
+  const params = m => M.setup(m, S.mon[m.id], env(), apl);
+  const RANGE = { auto: [1, 0], exp: [255 / 219, -16 / 219], comp: [219 / 255, 16 / 255] };
+
+  // ---------- kaynak ----------
+  const video = document.createElement('video'); video.playsInline = true; video.loop = true; video.volume = .8; video.preload = 'auto';
+  const pc = document.createElement('canvas'); [pc.width, pc.height] = PAT_SIZE; const pctx = pc.getContext('2d', { willReadFrequently: false });
+  let src = { kind: 'pat' }, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches, clock = 3.4, last = 0, blobUrl = '', fpsAuto = 24, newFrame = false, mt = -1;
+  let size = PAT_SIZE;
+
+  function say(t, keep) { const m = $('msg'); m.textContent = t; m.hidden = !t; clearTimeout(say.t); if (t && !keep) say.t = setTimeout(() => { m.hidden = true; }, 6000); }
+  function pattern(id) {
+    const p = PATTERNS.find(x => x.id === id) || PATTERNS[0]; S.pat = p.id; video.pause(); src = { kind: 'pat', p }; size = PAT_SIZE;
+    drawPattern(); $('src').value = p.id; ui(); touch();
+  }
+  function drawPattern() {
+    if (src.p.anim) src.p.anim(pctx, clock); else { pctx.globalCompositeOperation = 'source-over'; pctx.globalAlpha = 1; src.p.draw(pctx); }
+    if (R) R.upload(pc, pc.width, pc.height); dirty = scopeDirty = true;
+  }
+  function openFile(f) {
+    if (!f) return;
+    if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(f); say('');
+    let o = $('src').querySelector('[value=file]'); if (!o) { o = new Option('', 'file'); $('src').prepend(o); } o.textContent = f.name;
+    const bad = () => { say('“' + f.name + '” bu tarayıcıda açılamadı. ProRes, DNxHR ve bazı HEVC dosyaları desteklenmez; H.264 veya AV1 kopya deneyin.', true); pattern(S.pat); };
+    if (/^image\//.test(f.type)) {
+      const im = new Image(); im.onerror = bad;
+      im.onload = () => {
+        let s = im, w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, (R ? R.max : 4096) / Math.max(w, h));
+        if (k < 1) { s = document.createElement('canvas'); w = s.width = Math.floor(w * k); h = s.height = Math.floor(h * k); s.getContext('2d').drawImage(im, 0, 0, w, h); }
+        video.pause(); src = { kind: 'img', el: s }; size = [w, h]; if (R) R.upload(s, w, h); $('src').value = 'file'; ui(); touch();
+      };
+      im.src = blobUrl; return;
+    }
+    video.onerror = bad; mt = -1; fpsAuto = 24; seen.length = 0;
+    video.onloadeddata = () => {
+      if (!video.videoWidth) return bad();
+      src = { kind: 'vid' }; size = [video.videoWidth, video.videoHeight]; newFrame = true; $('src').value = 'file';
+      video.playbackRate = +$('rate').value; video.play().catch(() => {}); ui(); touch(); setTimeout(tagCheck, 400);
+    };
+    video.src = blobUrl;
+  }
+  function tagCheck() {                                     // Rec.709 dışı etiket varsa söyle
+    if (!window.VideoFrame || src.kind !== 'vid') return;
+    try {
+      const f = new VideoFrame(video), c = f.colorSpace.toJSON(); f.close();
+      if (/pq|hlg/.test(c.transfer || '')) say('Bu dosya HDR (' + c.transfer.toUpperCase() + ') etiketli. Oynatıcı yalnız SDR Rec.709 içindir; görüntüye güvenmeyin.', true);
+      else if (/2020|smpte432/.test(c.primaries || '')) say('Bu dosya Rec.709 dışında bir renk uzayıyla etiketli (' + c.primaries + '). Tarayıcı kendi dönüşümünü uygular.', true);
+    } catch (e) { /* kare henüz yok */ }
+  }
+  const seen = [], STD = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+  function onFrame(now, meta) {
+    newFrame = true;
+    const d = meta.mediaTime - mt; mt = meta.mediaTime;
+    if (d > .005 && d < .1) { seen.push(d); if (seen.length > 48) seen.shift(); if (seen.length > 7) { const s = [...seen].sort((a, b) => a - b), avg = s.slice(2, -2).reduce((a, b) => a + b, 0) / (s.length - 4); fpsAuto = STD.reduce((a, b) => Math.abs(b - 1 / avg) < Math.abs(a - 1 / avg) ? b : a); } }
+    video.requestVideoFrameCallback(onFrame);
+  }
+  const rvfc = 'requestVideoFrameCallback' in video; if (rvfc) video.requestVideoFrameCallback(onFrame);
+  video.addEventListener('seeked', () => { newFrame = true; });
+  for (const e of ['play', 'pause', 'durationchange']) video.addEventListener(e, () => ui());
+  const fps = () => +$('fps').value || fpsAuto;
+
+  function togglePlay() { if (src.kind === 'vid') { if (video.paused) video.play().catch(() => {}); else video.pause(); } else if (src.kind === 'pat' && src.p.anim) { playing = !playing; ui(); } }
+  function step(n) {
+    if (src.kind === 'vid') { video.pause(); const f = fps(); video.currentTime = Math.min(video.duration || 0, Math.max(0, (Math.round(video.currentTime * f - .25) + n + .25) / f)); }
+    else if (src.kind === 'pat' && src.p.anim) { playing = false; clock = Math.max(0, clock + n / 24); drawPattern(); ui(); }
+  }
+  const jump = s => { if (src.kind === 'vid') video.currentTime = Math.min(video.duration || 0, Math.max(0, video.currentTime + s)); };
+  function tc(t, f) { const n = Math.floor(t * f + .01), r = Math.round(f), p = x => String(x).padStart(2, '0'), s = Math.floor(n / r); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60, n % r].map(p).join(':'); }
+
+  // ---------- yerleşim: aynı ölçekte mm -> piksel ----------
+  let cells = [];
+  function layout() {
+    const st = $('stage'), W = st.clientWidth, H = st.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), full = document.fullscreenElement === st;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const quad = tab === QUAD, list = quad ? MONITORS : [byId(tab)], n = quad ? 2 : 1;
+    const bz = full && !quad ? 0 : 11, tagH = full && !quad ? 0 : 30, pad = full && !quad ? 0 : quad ? 12 : 22;   // bz: mm
+    const cw = W / n, ch = H / n, maxW = Math.max(...list.map(m => m.mm[0])) + 2 * bz, maxH = Math.max(...list.map(m => m.mm[1])) + 2 * bz;
+    const k = Math.min((cw - 2 * pad) / maxW, (ch - tagH - 2 * pad) / maxH);
+    cells = list.map((m, i) => {
+      const w = m.mm[0] * k, h = m.mm[1] * k, b = bz * k, x = (i % n) * cw + (cw - w) / 2, y = (i / n | 0) * ch + (ch - tagH - h) / 2;
+      const px = [x, y, w, h].map(v => Math.round(v * dpr)), pa = m.px[0] / m.px[1], ia = size[0] / size[1];
+      const iw = Math.min(1, ia / pa), ih = Math.min(1, pa / ia);
+      return { m, x: px[0] / dpr, y: px[1] / dpr, w: px[2] / dpr, h: px[3] / dpr, b, px, img: [(1 - iw) / 2, (1 - ih) / 2, iw, ih] };
+    });
+    $('cells').innerHTML = cells.map((c, i) => `<div class="mon" style="left:${c.x - c.b}px;top:${c.y - c.b}px;width:${c.w + 2 * c.b}px;height:${c.h + 2 * c.b}px"><div class="scr" data-i="${i}" style="left:${c.b}px;top:${c.b}px;width:${c.w}px;height:${c.h}px"></div>${tagH ? `<div class="tag"><b>${c.m.maker === 'Flanders Scientific' ? 'FSI' : c.m.maker} ${short(c.m)}</b><i data-tag="${c.m.id}"></i></div>` : ''}</div>`).join('');
+    overlay(); tags(); dirty = true;
+  }
+  function overlay() {
+    const box = (c, ix, iy, iw, ih) => `<div class="box" style="left:${c.x + ix}px;top:${c.y + iy}px;width:${iw}px;height:${ih}px"></div>`;
+    let h = '';
+    for (const c of cells) {
+      const X = c.img[0] * c.w, Y = c.img[1] * c.h, w = c.img[2] * c.w, hh = c.img[3] * c.h;
+      if (S.mark && S.zoom === 1) {
+        if (S.mark === 'safe') for (const s of [.93, .9]) h += box(c, X + w * (1 - s) / 2, Y + hh * (1 - s) / 2, w * s, hh * s);
+        else { const a = +S.mark, ia = w / hh, bw = a > ia ? w : hh * a, bh = a > ia ? w / a : hh; h += box(c, X + (w - bw) / 2, Y + (hh - bh) / 2, bw, bh); }
+      }
+      const z = zoomRect(), u = (S.pin[0] - z[0]) / z[2], v = (S.pin[1] - z[1]) / z[3];
+      if (u > 0 && u < 1 && v > 0 && v < 1) h += `<div class="pin" style="left:${c.x + X + u * w}px;top:${c.y + Y + v * hh}px"></div>`;
+    }
+    const c = cells[0], cmp = tab !== QUAD && S.cmp && S.cmp !== tab ? byId(S.cmp) : null, wp = $('wipe'); wp.hidden = !cmp;
+    if (cmp) {
+      wp.style.cssText = `left:${c.x + c.w * S.split}px;top:${c.y}px;height:${c.h}px`; wp.setAttribute('aria-valuenow', Math.round(S.split * 100));
+      h += `<div class="side" style="left:${c.x + 8}px">${short(c.m)}</div><div class="side" style="right:${$('stage').clientWidth - c.x - c.w + 8}px">${short(cmp)}</div>`.replace(/style="/g, `style="top:${c.y + 8}px;`);
+    }
+    $('over').innerHTML = h;
+  }
+  function tags() { document.querySelectorAll('[data-tag]').forEach(e => { const p = params(byId(e.dataset.tag)); e.textContent = `beyaz ${nit(p.Lw * p.abl)} nit, siyah ${nit(p.Lb)} nit`; }); }
+  const zoomRect = () => { const s = 1 / S.zoom, c = v => Math.min(1 - s, Math.max(0, v - s / 2)); return [c(S.cx), c(S.cy), s, s]; };
+
+  function render() {
+    if (!R) return; R.clear(); const z = zoomRect(), v = S.fc ? 1 : 0, r = RANGE[S.range];
+    for (const c of cells) {
+      const cmp = tab !== QUAD && S.cmp && S.cmp !== tab ? byId(S.cmp) : null;
+      R.draw(c.px, c.img, z, r, S.chan, v, params(c.m), cmp ? [0, S.split] : null);
+      if (cmp) R.draw(c.px, c.img, z, r, S.chan, v, params(cmp), [S.split, 1]);
+    }
+  }
+
+  // ---------- ölçüm ----------
+  const SW = 256, SH = 144;
+  function measure() {
+    if (!R) return;
+    const px = R.signal(SW, SH, [0, 0, 1, 1], RANGE[S.range]);
+    const e = M.eotfParams('2.4', 1, 0); let sum = 0;     // ortalama parlaklık (APL): 709 luma, gamma 2.4
+    for (let i = 0; i < px.length; i += 4) sum += .2126 * M.eotf(e, px[i] / 255) + .7152 * M.eotf(e, px[i + 1] / 255) + .0722 * M.eotf(e, px[i + 2] / 255);
+    const a = 100 * sum / (SW * SH); if (Math.abs(a - apl) > .3) { apl = a; dirty = true; tags(); }
+    const m = byId(tab) || MONITORS[0], p = params(m);
+    if ($('wfm').getBoundingClientRect().top < innerHeight) {
+      scopes.waveform($('wfm'), px, SW, SH, S.wmode, v => tab === QUAD ? '' : nit(M.eotf(p.e, v) * p.abl + p.refl));
+      scopes.vectorscope($('vec'), px, SW, SH); scopes.cie($('cie'), px, SW, SH, p, S.mon[m.id].gamut);
+    }
+    readouts(p); probe(S.pin);
+  }
+  function probe(uv) {
+    if (!R) return;
+    const d = R.signal(1, 1, [uv[0] - 5e-5, uv[1] - 5e-5, 1e-4, 1e-4], RANGE[S.range]), c = [d[0], d[1], d[2]], s = c.map(x => x / 255);
+    const Yr = M.rgbToXYZ('709', 'D65')[1], ideal = s.reduce((a, v, i) => a + Yr[i] * 100 * Math.pow(v, 2.4), 0);
+    $('psig').innerHTML = `<i style="background:rgb(${c})"></i>Sinyal RGB %${s.map(v => tr(v * 100, 1)).join(' / ')}, kusursuz 2.4: ${nit(ideal)} nit`;
+    $('ptab').innerHTML = MONITORS.map(m => {
+      const Y = M.light(params(m), s).Y, f = Y - ideal, pct = ideal > 1e-6 ? f / ideal * 100 : Infinity;
+      const t = Math.abs(f) < 5e-5 || Math.abs(pct) < .05 ? 'yok' : (f > 0 ? '+' : '−') + nit(Math.abs(f)) + (Math.abs(pct) < 1000 ? ` (%${tr(Math.abs(pct), Math.abs(pct) < 10 ? 1 : 0)})` : '');
+      return `<tr${m.id === tab ? ' class="act"' : ''}><td>${short(m)}</td><td>${nit(Y)}</td><td>${t}</td></tr>`;
+    }).join('');
+  }
+
+  // ---------- yan panel ----------
+  const opt = (l, v, n) => l.map(x => `<option value="${x}"${String(x) === String(v) ? ' selected' : ''}>${n[x]}</option>`).join('');
+  const sel = (id, t, l, v, n) => `<label class="sel"><span>${t}</span><select id="${id}">${opt(l, v, n)}</select></label>`;
+  function panel() {
+    const m = byId(tab), h = S.host; let a;
+    if (m) {
+      const s = S.mon[m.id];
+      a = `<div><h2><small>${m.maker}</small>${m.name.replace('ColorEdge ', '')}</h2>
+        <div class="big"><div><b id="rW"></b>beyaz, nit</div><div><b id="rB"></b>siyah, nit</div></div>
+        <dl><dt>Panel</dt><dd>${m.panel}</dd><dt>Kontrast</dt><dd id="rC"></dd><dt>Siyaha gömülen sinyal</dt><dd id="rG"></dd><dt>Kare ortalaması (APL)</dt><dd id="rA"></dd><dt>Parlaklık sınırlayıcı</dt><dd id="rL"></dd></dl>
+        <div class="set">${sel('gamut', 'Renk uzayı', m.gamuts, s.gamut, NAMES.gamut)}${sel('eotf', 'EOTF', m.eotfs, s.eotf, NAMES.eotf)}${sel('white', 'Beyaz noktası', m.whites, s.white, NAMES.white)}
+        ${m.due ? sel('due', 'Homojenlik düzeltme (DUE)', m.due.map(d => d.id), s.due, Object.fromEntries(m.due.map(d => [d.id, `${d.name}, ${tr(d.cr, 0)}:1`]))) : ''}
+        <label class="sel"><span>Parlaklık <b id="lwv">${s.lw} nit</b></span><input id="lw" type="range" min="50" max="400" step="10" value="${s.lw}"></label></div>
+        <button id="reset">Rec.709 fabrika ayarına dön</button></div>`;
+    } else {
+      a = `<div><h2>Dört monitör, gerçek boy oranında</h2><p class="note">Her monitör kendi bölümündeki ayarla çizilir.</p>
+        <dl>${MONITORS.map(q => { const p = params(q); return `<dt>${short(q)}</dt><dd>${nit(p.Lw)} / ${nit(p.Lb)} nit</dd>`; }).join('')}</dl><button id="resetall">Hepsini Rec.709 fabrika ayarına al</button></div>`;
+    }
+    $('panel').innerHTML = a + `<div><h3>Sizin ekranınız</h3><div class="set">
+      ${sel('hmode', 'Parlaklık eşleme', ['rel', 'abs'], h.mode, { rel: 'Göreli: beyaz = ekranınızın beyazı', abs: 'Mutlak: nit değerleri korunur' })}
+      ${h.mode === 'abs' ? `<label class="sel"><span>Ekranınızın beyazı <b id="hnv">${h.nits} nit</b></span><input id="hn" type="range" min="80" max="1000" step="10" value="${h.nits}"></label>` : ''}
+      ${sel('hcr', 'Kontrast', [0, 1000, 1500, 3000, 1000000], h.cr, { 0: 'Bilmiyorum', 1000: '1.000:1 (çoğu IPS)', 1500: '1.500:1', 3000: '3.000:1 (VA)', 1000000: 'OLED veya mini LED' })}
+      ${sel('heotf', 'Eğri', ['srgb', '2.2', '2.4'], h.eotf, { srgb: 'sRGB, renk yönetimli', '2.2': 'Gamma 2.2', '2.4': 'Gamma 2.4' })}</div>
+      <p class="note" id="see"></p><p class="note" id="dec"></p></div>`;
+    const on = (id, f) => { const e = $(id); if (e) e.addEventListener('input', () => { f(e.value); touch(); tags(); sync(); }); };
+    for (const k of ['gamut', 'eotf', 'white', 'due']) on(k, v => { S.mon[tab][k] = v; });
+    on('lw', v => { S.mon[tab].lw = +v; $('lwv').textContent = v + ' nit'; });
+    on('hmode', v => { S.host.mode = v; panel(); $('hmode').focus(); }); on('hn', v => { S.host.nits = +v; $('hnv').textContent = v + ' nit'; });
+    on('hcr', v => { S.host.cr = +v; }); on('heotf', v => { S.host.eotf = v; });
+    if ($('reset')) $('reset').onclick = () => { S.mon[tab] = Object.assign({}, m.def); panel(); touch(); tags(); };
+    if ($('resetall')) $('resetall').onclick = () => { MONITORS.forEach(q => { S.mon[q.id] = Object.assign({}, q.def); }); panel(); touch(); tags(); };
+    sync(); decodeLine();
+  }
+  function readouts(p) {
+    if (!$('rW')) return;
+    $('rW').textContent = nit(p.Lw * p.abl + p.refl); $('rB').textContent = nit(p.Lb * p.abl + p.refl);
+    $('rC').textContent = tr(Math.round((p.Lw * p.abl + p.refl) / (p.Lb * p.abl + p.refl)), 0) + ':1';
+    $('rG').textContent = 'ilk %' + tr(100 * M.buried(p.Lw, p.Lb + p.refl), 1); $('rA').textContent = '%' + tr(apl, 0);
+    const m = byId(tab), l = $('rL'); l.className = p.abl < 1 ? 'alert' : '';
+    l.textContent = !m.abl ? 'yok' : p.abl < 1 ? `%${tr((1 - p.abl) * 100, 0)} kısıyor` : `boşta (sınır ${nit(M.ablLimit(m, apl))} nit)`;
+  }
+  function sync() {
+    const m = byId(tab) || byId('cg2700x'), p = params(m); readouts(p); chart();
+    const cr = +S.host.cr, mine = 1 / cr, his = p.Lb / p.Lw, n = short(m);
+    $('see').textContent = !cr ? 'Kontrastı seçerseniz oynatıcı ekranınızın kendi siyahını hesaptan düşer ve hangi farkı görebileceğinizi söyler.'
+      : his > mine ? `Ekranınız ${n} siyahından daha koyuya inebiliyor. Siyah tabanını olduğu gibi görürsünüz.`
+        : `Ekranınızın siyahı ${n} siyahından yaklaşık ${tr(mine / his, mine / his < 10 ? 1 : 0)} kat açık. Farkı gözle değil, gölge yükseltme ve piksel ölçerle okuyun.`;
+  }
+
+  // ---------- tarayıcının video çözme denetimi ----------
+  let dec = 'Video çözme denetimi sürüyor.', raw = false;       // raw: videoyu ham düzlemlerden kendimiz çözeriz
+  const decodeLine = () => { if ($('dec')) $('dec').textContent = dec; };
+  async function planes(r, v) {                               // bir video karesini uploadYUV ile yükler; olmuyorsa false
+    const f = new VideoFrame(v);
+    try { if (!MP.Renderer.canYUV(f)) return false; const d = new Uint8Array(f.allocationSize()), L = await f.copyTo(d); r.uploadYUV(f, d, L); return true; } finally { f.close(); }
+  }
+  (async function check() {
+    const C = MP.CHECK, v = document.createElement('video'), url = URL.createObjectURL(new Blob([Uint8Array.from(atob(C.webm), c => c.charCodeAt(0))], { type: 'video/webm' }));
+    v.muted = true; v.playsInline = true; v.loop = true;
+    try {
+      const ready = new Promise((ok, no) => { v.onerror = () => no(new Error('vp9')); if (rvfc) v.requestVideoFrameCallback(ok); else v.onplaying = () => setTimeout(ok, 120); setTimeout(() => no(new Error('süre')), 6000); });
+      v.src = url; await v.play(); await ready; v.pause();
+      const r = new MP.Renderer(document.createElement('canvas'));
+      const worst = () => Math.max(...C.want.map((w, i) => { const d = r.signal(1, 1, [(i + .5) / C.n, .5, 1e-4, 1e-4], [1, 0]); return Math.max(...w.map((x, k) => Math.abs(x - d[k]))); }));
+      r.upload(v, 32 * C.n, 32); const a = worst(); let b = 99;
+      if (a > 2 && window.VideoFrame && await planes(r, v)) b = worst();
+      raw = b < a; MP.check = { direct: a, raw: b, use: raw ? 'raw' : 'direct' };
+      const x = r.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext();
+      dec = a <= 2 ? `Video çözme denetimi geçti: tarayıcı Rec.709 kod değerlerini en çok ${a} kod (8 bit) sapmayla veriyor.`
+        : raw && b <= 2 ? `Tarayıcının kendi dönüşümü doygun renklerde ${a} kod sapıyor. Oynatıcı videoyu ham YCbCr verisinden kendisi çözüyor; sapma en çok ${b} kod.`
+          : `Dikkat: bu tarayıcı Rec.709 videoyu ${Math.min(a, b)} koda kadar kaydırıyor. Güncel Chrome veya Edge deneyin.`;
+      newFrame = true;
+    } catch (e) { MP.check = { error: String(e) }; dec = 'Video çözme denetimi bu tarayıcıda yapılamadı.'; }
+    URL.revokeObjectURL(url); decodeLine();
+  })();
+
+  // ---------- monitör bölümü ----------
+  const link = k => `<a href="${SRC[k][1]}">${SRC[k][0]}</a>`;
+  const CH = '<div class="chart"><h3>Siyaha yakın sinyalde camdan çıkan ışık</h3><p>Yatay: sinyal %. Dikey: nit, logaritmik. Bu bölümdeki ayarlarla.</p><svg id="svg" role="img" aria-label="Dört monitörün yüzde 0 ile 10 sinyal arasında verdiği ışık"></svg><div id="tip" hidden></div><details><summary>Tablo olarak göster</summary><div class="scroll"><table class="n" id="ctab"></table></div></details></div>';
+  function about() {
+    const m = byId(tab);
+    if (m) $('about').innerHTML = `<h2>${short(m)}, SDR Rec.709’da</h2><p class="lead">${m.lead}</p>
+      <div class="two"><div>${m.points.map(([a, b]) => `<p class="pt"><b>${a}</b>${b}</p>`).join('')}</div>${CH}</div>
+      <div class="spec"><h3>Teknik veriler ve kaynakları</h3><table><thead><tr><th>Özellik</th><th>Değer</th><th>Dayanak</th></tr></thead><tbody>${m.spec.map(([a, b, k, s]) => `<tr><td>${a}</td><td>${b}</td><td><span class="k ${k}">${NAMES.kind[k]}</span> ${link(s)}</td></tr>`).join('')}</tbody></table>
+      <p class="note">Üreticilerin sayfaları arama dizini üzerinden okundu. Satın alma veya teslim kararı vermeden önce bağlantılardaki güncel belgeyi açın.</p></div>`;
+    else {
+      const row = (t, f) => `<tr><th class="name">${t}</th>${MONITORS.map(q => `<td>${f(q)}</td>`).join('')}</tr>`, sp = (q, ...k) => { const s = q.spec.find(x => k.includes(x[0])); return s ? s[1] : 'yayımlanmamış'; };
+      $('about').innerHTML = `<h2>Rec.709’da üçü aynı görünür, CG2700X siyahta ayrılır</h2>
+        <p class="lead">Dördü de Rec.709’u tam kapsar ve fabrika ayarında 100 nit, D65, gamma 2.4 hedefler. Bu yüzden orta tonlar ve doygun renkler aynı çıkar. Aralarındaki asıl fark siyah tabanı, tam parlak karede parlaklığın düşüp düşmediği ve kadrajdır.</p>
+        <div class="two">${CH}<div class="spec" style="margin:0"><h3>Dayanağı en zayıf değerler</h3>
+        <p class="pt"><b>HX3110 siyahı</b>Sony kontrast oranı yayımlamıyor; önceki modelin değeri kullanıldı.</p><p class="pt"><b>CG1 fabrika ayarı</b>CG1 kılavuzuna ulaşılamadı; 100 nit, D65 ve 2.4 kardeş model CG2700S’in kılavuzundan geliyor.</p><p class="pt"><b>Yansıma</b>Yalnız FSI yayımlıyor (%1,1). Yapay fark yaratmamak için dördünde de aynı değer kullanılıyor.</p></div></div>
+        <div class="spec cmpw"><h3>Yan yana</h3><div class="scroll"><table class="cmp"><thead><tr><th></th>${MONITORS.map(q => `<th>${q.maker}<br>${short(q)}</th>`).join('')}</tr></thead><tbody>
+        ${row('Panel', q => q.panel)}${row('Boyut', q => tr(q.diag, 1) + ' inç')}${row('Çözünürlük', q => q.px.join(' × '))}${row('Tepe parlaklık', q => sp(q, 'Tepe parlaklık', 'Parlaklık'))}${row('100 nit’te siyah', q => nit(M.blackOf(q, q.def)) + ' nit' + (q.black.guess ? ' (varsayım)' : ''))}${row('Tam beyazda sınır', q => q.abl ? nit(q.abl.full) + ' nit' : 'yok (ABL yok)')}${row('Rec.709 hedefi', () => '100 nit, D65, gamma 2.4')}${row('UHD görüntüde yan boşluk', q => q.px[0] > 3840 ? '128 + 128 piksel' : 'yok')}${row('Kendi araçları', q => sp(q, 'Kendi araçları'))}</tbody></table></div></div>`;
+    }
+    chart();
+  }
+
+  // ---------- grafik ----------
+  function chart() {
+    const svg = $('svg'); if (!svg) return;
+    const W = svg.clientWidth, H = svg.clientHeight, L = 58, Rr = 14, T = 10, B = 34, X = v => L + v / .1 * (W - L - Rr), lo = -4, hi = 0, Y = n => T + (hi - Math.max(lo, Math.log10(n))) / (hi - lo) * (H - T - B);
+    if (W < 50) return;
+    const ps = MONITORS.map(m => ({ m, p: params(m) })), f = (p, v) => M.eotf(p.e, v) * p.abl + p.refl, ideal = v => 100 * Math.pow(v, 2.4);
+    const path = (g, a) => { let d = ''; for (let i = a || 0; i <= 100; i++) d += (d ? 'L' : 'M') + X(i / 1000).toFixed(1) + ' ' + Y(Math.min(1, g(i / 1000))).toFixed(1); return d; };
+    let s = '';
+    for (const [n, t] of [[1, '1'], [.1, '0,1'], [.01, '0,01'], [.001, '0,001'], [.0001, '0,0001']]) s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(n)}" y2="${Y(n)}" stroke="#333"/><text x="${L - 8}" y="${Y(n) + 5}" text-anchor="end">${t}</text>`;
+    for (const v of [0, .02, .04, .06, .08, .1]) s += `<text x="${X(v)}" y="${H - 8}" text-anchor="${v ? v === .1 ? 'end' : 'middle' : 'start'}">%${v * 100}</text>`;
+    s += `<path d="${path(ideal, 4)}" fill="none" stroke="#ababab" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+    const act = byId(tab); for (const { m, p } of [...ps].sort((a, b) => (a.m === act) - (b.m === act))) s += `<path d="${path(v => f(p, v))}" fill="none" stroke="${!act || m === act ? '#fff' : '#7d7d7d'}" stroke-width="${m === act ? 2.5 : 2}" stroke-linejoin="round"/>`;
+    const cg = f(ps[2].p, .004), on = q => !act || q === act ? ' class="a"' : '';
+    s += `<text x="${L + 8}" y="${Y(cg) - 9}"${on(byId('cg2700x'))}>CG2700X</text><text x="${X(.019)}" y="${Y(.0019)}"${act && act.id !== 'cg2700x' ? ' class="a"' : !act ? ' class="a"' : ''}>HX3110, CG1, XMP310</text>`;
+    s += `<text x="${W - Rr}" y="${Y(.00022)}" text-anchor="end">kesikli: kusursuz 2.4, sıfır siyah</text><line id="cur" y1="${T}" y2="${H - B}" stroke="#ddd" hidden/><rect id="hit" x="${L}" y="${T}" width="${W - L - Rr}" height="${H - T - B}" fill="transparent"/>`;
+    svg.innerHTML = s;
+    const tip = $('tip'), cur = $('cur');
+    $('hit').onpointermove = e => {
+      const r = svg.getBoundingClientRect(), v = Math.round(Math.min(.1, Math.max(0, (e.clientX - r.left - L) / (W - L - Rr) * .1)) * 1000) / 1000;
+      cur.removeAttribute('hidden'); cur.setAttribute('x1', X(v)); cur.setAttribute('x2', X(v)); tip.hidden = false;
+      tip.innerHTML = `<b>Sinyal %${tr(v * 100, 1)}</b><br>` + ps.map(q => `${short(q.m)}: ${nit(f(q.p, v))} nit`).join('<br>') + `<br>Kusursuz 2.4: ${nit(ideal(v))} nit`;
+      const tx = X(v) + 14; tip.style.left = (tx + tip.offsetWidth > W ? X(v) - tip.offsetWidth - 14 : tx) + 'px'; tip.style.top = svg.offsetTop + 14 + 'px';
+    };
+    $('hit').onpointerleave = () => { tip.hidden = true; cur.setAttribute('hidden', ''); };
+    $('ctab').innerHTML = `<thead><tr><th>Sinyal</th>${ps.map(q => `<th>${short(q.m)}</th>`).join('')}<th>Kusursuz 2.4</th></tr></thead><tbody>${[0, .01, .02, .03, .05, .1].map(v => `<tr><td>%${v * 100}</td>${ps.map(q => `<td>${nit(f(q.p, v))}</td>`).join('')}<td>${nit(ideal(v))}</td></tr>`).join('')}</tbody>`;
+  }
+
+  // ---------- arayüz ----------
+  const ZONES = [['#1a1a1f', '0,01 altı'], ['#5c299e', '0,01–0,05'], ['#2140d9', '0,05–0,2'], ['#0d8ccc', '0,2–1'], ['#1a8059', '1–5'], ['#595959', '5–15'], ['#8c8c8c', '15–35'], ['#c7c7c7', '35–60'], ['#f2d940', '60–90'], ['#e63826', '90 üstü']];
+  function ui() {
+    const vid = src.kind === 'vid', an = src.kind === 'pat' && src.p && src.p.anim, run = vid ? !video.paused : an && playing;
+    $('playicon').setAttribute('d', run ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
+    for (const id of ['play', 'prev', 'next']) $(id).disabled = !vid && !an;
+    $('tc').hidden = !vid && !an;
+    document.querySelectorAll('.vid').forEach(e => { e.hidden = !vid; });
+    $('dur').textContent = vid && isFinite(video.duration) ? tc(video.duration, fps()) : '';
+    $('gainv').textContent = S.gain ? `+${S.gain} durak` : '0 durak'; $('luxv').textContent = S.lux + ' lüks';
+    $('false').setAttribute('aria-pressed', S.fc); $('legend').hidden = !S.fc;
+    const b = []; if (S.gain && !S.fc) b.push(`Gölge +${S.gain} durak: inceleme kipi, monitör böyle görünmez`); if (S.fc) b.push('False color: camdan çıkan ışık, nit');
+    $('badge').textContent = b.join(' '); $('badge').hidden = !b.length;
+    layout();
+  }
+  function route() {
+    const h = location.hash.slice(1), old = tab; tab = h === QUAD || byId(h) ? h : 'hx3110';
+    $('tabs').innerHTML = MONITORS.map(m => [m.id, (m.id === 'xmp310' ? 'FSI' : m.maker) + ' ' + short(m)]).concat([[QUAD, 'Dörtlü karşılaştırma']]).map(([i, n]) => `<a href="#${i}"${i === tab ? ' aria-current="page"' : ''}>${n}</a>`).join('');
+    const nav = $('tabs'), cur = nav.querySelector('[aria-current]'); nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 40;
+    $('cmpwrap').hidden = tab === QUAD; $('cmp').innerHTML = '<option value="">Kapalı</option>' + MONITORS.filter(m => m.id !== tab).map(m => `<option value="${m.id}">${short(m)}</option>`).join(''); $('cmp').value = S.cmp === tab ? '' : S.cmp;
+    panel(); about(); layout(); dirty = scopeDirty = true; if (old !== tab) scrollTo(0, 0);
+  }
+
+  $('src').innerHTML = PATTERNS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+  $('legend').innerHTML = ZONES.map(([c, t]) => `<span style="--c:${c}">${t}</span>`).join('') + '<span style="--c:transparent">birim: nit</span>';
+  $('open').onclick = () => $('file').click(); $('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+  $('src').onchange = e => { if (e.target.value === 'file') { if (src.last) { src = src.last; size = src.sz; if (src.kind === 'img' && R) R.upload(src.el, ...size); newFrame = true; ui(); touch(); } } else { const keep = src.kind !== 'pat' ? Object.assign(src, { sz: size }) : src.last; pattern(e.target.value); src.last = keep; } };
+  $('play').onclick = togglePlay; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+  $('seek').oninput = e => { if (video.duration) video.currentTime = e.target.value / 1000 * video.duration; };
+  $('rate').onchange = e => { video.playbackRate = +e.target.value; }; $('vol').oninput = e => { video.volume = +e.target.value; }; $('fps').onchange = ui;
+  $('loop').onclick = e => { video.loop = !video.loop; e.currentTarget.setAttribute('aria-pressed', video.loop); };
+  const goFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else { const s = $('stage'), f = s.requestFullscreen || s.webkitRequestFullscreen; if (!f) say('Bu tarayıcı tam ekrana izin vermiyor.'); else Promise.resolve(f.call(s)).catch(() => say('Tam ekran burada kapalı. Sayfayı kendi sekmesinde açıp yeniden deneyin.')); } };
+  $('full').onclick = goFull; document.addEventListener('fullscreenchange', () => layout());
+  const bind = (id, k, num) => { const e = $(id); e.value = S[k]; e.addEventListener('input', () => { S[k] = num ? +e.value : e.value; if (id === 'lux') { tags(); sync(); } ui(); touch(); }); };
+  bind('chan', 'chan', 1); bind('gain', 'gain', 1); bind('lux', 'lux', 1); bind('zoom', 'zoom', 1); bind('mark', 'mark'); bind('range', 'range'); bind('wmode', 'wmode'); 
+  $('cmp').addEventListener('input', e => { S.cmp = e.target.value; ui(); touch(); });
+  $('false').onclick = () => { S.fc = !S.fc; ui(); touch(); };
+
+  // Bölme çizgisi
+  const wp = $('wipe'), setSplit = v => { S.split = Math.min(1, Math.max(0, v)); overlay(); touch(); };
+  wp.onpointerdown = e => { wp.setPointerCapture(e.pointerId); wp.onpointermove = q => setSplit((q.clientX - $('stage').getBoundingClientRect().left - cells[0].x) / cells[0].w); };
+  wp.onpointerup = wp.onpointercancel = () => { wp.onpointermove = null; };
+  wp.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); setSplit(S.split + d); } };
+
+  // Ölçer ve kaydırma
+  const uvOf = e => { const t = e.target.closest('.scr'); if (!t) return null; const c = cells[+t.dataset.i], r = t.getBoundingClientRect(), z = zoomRect(), u = ((e.clientX - r.left) / r.width - c.img[0]) / c.img[2], v = ((e.clientY - r.top) / r.height - c.img[1]) / c.img[3]; return u < 0 || v < 0 || u > 1 || v > 1 ? null : [z[0] + u * z[2], z[1] + v * z[3], r.width * c.img[2], r.height * c.img[3]]; };
+  let drag = null;
+  $('cells').addEventListener('pointerdown', e => { const p = uvOf(e); if (p) drag = { x: e.clientX, y: e.clientY, cx: zoomRect()[0] + .5 / S.zoom, cy: zoomRect()[1] + .5 / S.zoom, p, moved: false }; });
+  addEventListener('pointermove', e => {
+    if (drag && S.zoom > 1 && (drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)) { drag.moved = true; S.cx = drag.cx - (e.clientX - drag.x) / drag.p[2] / S.zoom; S.cy = drag.cy - (e.clientY - drag.y) / drag.p[3] / S.zoom; overlay(); touch(); return; }
+    if (e.target.closest && e.target.closest('.scr')) { const p = uvOf(e); if (p) probe(p); }
+  });
+  addEventListener('pointerup', () => { if (drag && !drag.moved) { S.pin = [drag.p[0], drag.p[1]]; overlay(); touch(); } drag = null; });
+
+  // Sürükle bırak
+  const st = $('stage');
+  for (const n of ['dragenter', 'dragover']) document.addEventListener(n, e => { e.preventDefault(); st.classList.add('drop'); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) st.classList.remove('drop'); });
+  document.addEventListener('drop', e => { e.preventDefault(); st.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
+
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.key, m = '12345'.indexOf(k);
+    if (k === ' ' && !/BUTTON|SUMMARY|A/.test(e.target.tagName)) togglePlay(); else if (k === 'ArrowLeft') step(-1); else if (k === 'ArrowRight') step(1);
+    else if (/^j$/i.test(k)) jump(-5); else if (/^k$/i.test(k)) togglePlay(); else if (/^l$/i.test(k)) jump(5); else if (/^f$/i.test(k)) goFull();
+    else if (m >= 0) location.hash = m < 4 ? MONITORS[m].id : QUAD; else return;
+    e.preventDefault();
+  });
+
+  let busy = false;
+  function grab() {
+    if (busy || !R) return; newFrame = false; const done = () => { dirty = scopeDirty = true; };
+    if (!raw) { R.upload(video, ...size); return done(); }
+    busy = true; const me = video.src;
+    planes(R, video).then(ok => { if (src.kind !== 'vid' || video.src !== me) return; if (!ok) { R.upload(video, ...size); } done(); }).catch(() => { if (src.kind === 'vid' && video.src === me) { R.upload(video, ...size); done(); } }).finally(() => { busy = false; });
+  }
+  let scopeT = 0, animT = 0;
+  function loop(now) {
+    const dt = Math.min(.1, (now - last) / 1000); last = now;
+    if (src.kind === 'pat' && src.p.anim && playing && !document.hidden) { clock += dt; if (now - animT > 40) { animT = now; drawPattern(); } }
+    if (src.kind === 'vid' && (newFrame || (!rvfc && !video.paused)) && video.readyState >= 2) grab();
+    if (dirty) { dirty = false; render(); }
+    if (scopeDirty && now - scopeT > 140) { scopeT = now; scopeDirty = false; measure(); }
+    if (src.kind === 'vid') { $('tc').textContent = tc(video.currentTime, fps()); if (video.duration && document.activeElement !== $('seek')) $('seek').value = 1000 * video.currentTime / video.duration; }
+    else $('tc').textContent = src.kind === 'pat' && src.p.anim ? tc(clock, 24) : '00:00:00:00';
+    requestAnimationFrame(loop);
+  }
+
+  addEventListener('scroll', () => { scopeDirty = true; }, { passive: true });
+  addEventListener('hashchange', route);
+  const ro = new ResizeObserver(() => { layout(); chart(); scopeDirty = true; }); ro.observe(st);
+  src.p = PATTERNS.find(p => p.id === S.pat) || PATTERNS[0];
+  route(); pattern(S.pat); requestAnimationFrame(loop);
+  MP.app = { get S() { return S; }, get R() { return R; }, get cells() { return cells; }, get src() { return src; }, video, params, render, layout, openFile, pattern, touch, env, get size() { return size; }, get fps() { return fpsAuto; } };
+})();
