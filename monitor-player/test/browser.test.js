@@ -112,6 +112,29 @@ for (const [mode, sel] of [['ios', '#gal'], ['ios', '#file'], ['kaynak', '#gal']
   assert.equal(await q.locator('#tap').isVisible(), false); assert.equal(await q.locator('#msg').isVisible(), false); assert.deepEqual(bad, []); await c.close();
 });
 
+test('telefon tam ekranı: iPhone gibi tarayıcı özelliği yokken de sahne ekranı kaplar, dikeyde görüntü çevrilir', async () => {
+  const c = await br.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 760 } }), q = await c.newPage(), bad = []; q.on('pageerror', e => bad.push(String(e)));
+  await q.addInitScript(() => { for (const k of ['requestFullscreen', 'webkitRequestFullscreen']) delete Element.prototype[k]; });
+  await q.goto(URL_ + '#hx3110'); await q.waitForFunction(() => window.MP && MP.app);
+  const st = () => q.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(), i = document.querySelector('.scr').getBoundingClientRect(), t = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return { full: MP.app.full, rot: MP.app.rot, s: [r.x, r.y, r.width, r.height].map(Math.round), i: [i.width, i.height].map(Math.round), n: MP.app.cells.length, on: !!t.closest('#stage'), split: MP.app.S.split }; });
+  assert.equal((await st()).full, false); await q.locator('#fsopen').tap(); let r = await st();
+  assert.deepEqual([r.full, r.rot, r.on], [true, true, true]); assert.deepEqual(r.s, [0, 0, 390, 760]); assert.ok(r.i[0] >= 380 && r.i[1] >= 690, String(r.i));   // 16:9, 390 genişlikte 693
+  // çevrilmiş sahnede bölme çizgisi parmağı izler (yerel x = ekranda aşağı)
+  const w = await q.locator('#wipe').boundingBox(); await q.mouse.move(w.x + w.width / 2, w.y + w.height / 2); await q.mouse.down(); await q.mouse.move(195, 200, { steps: 4 }); await q.mouse.up(); r = await st(); assert.ok(r.split > .2 && r.split < .28, String(r.split));
+  await q.waitForTimeout(100); if (await q.locator('#fsbar').isHidden()) await q.touchscreen.tap(195, 600); await q.locator('#fstabs [data-tab=cg1]').tap(); await q.waitForFunction(() => location.hash === '#cg1'); assert.equal((await st()).full, true);
+  await q.locator('#fstabs [data-tab=karsilastir]').tap(); await q.waitForFunction(() => MP.app.cells.length === 4); r = await st(); assert.equal(r.rot, false); assert.ok(r.i[0] > 250, 'dikeyde alt alta, büyük: ' + r.i);
+  await q.locator('#fsclose').tap(); assert.equal((await st()).full, false);
+  await q.setViewportSize({ width: 760, height: 390 }); await q.waitForFunction(() => MP.app.full); r = await st(); assert.deepEqual([r.rot, ...r.s], [false, 0, 0, 760, 390]);      // yan çevirince açılır
+  await q.setViewportSize({ width: 390, height: 760 }); await q.waitForFunction(() => !MP.app.full); assert.equal(await q.evaluate(() => document.body.classList.contains('fs')), false);
+  assert.deepEqual(bad, []); await c.close();
+});
+
+test('masaüstü tam ekranı: açılır, Esc ile kapanır, büyütme uyarısı görünür kalır', async () => {
+  await pg.evaluate(() => { MP.app.S.amp = 3; location.hash = 'cg1'; }); await pg.waitForTimeout(200); await pg.click('#full'); await pg.waitForFunction(() => MP.app.full);
+  assert.match(await pg.textContent('#fsnote'), /3 kat/); assert.ok(await pg.locator('#fsnote').isVisible()); await pg.keyboard.press('Escape'); await pg.waitForFunction(() => !MP.app.full && !document.fullscreenElement);
+  await pg.evaluate(() => { MP.app.S.amp = 1; location.hash = 'karsilastir'; MP.app.layout(); }); await pg.waitForTimeout(200);
+});
+
 test('yanlış dosya anlaşılır bir ileti verir, oynatıcı çalışmaya devam eder', async () => {
   const f = path.join(os.tmpdir(), 'bozuk.mov'); fs.writeFileSync(f, 'video degil'); await pg.setInputFiles('#file', f);
   await pg.waitForFunction(() => /açılamadı/.test(document.getElementById('msg').textContent)); assert.equal(await pg.evaluate(() => MP.app.src.kind), 'pat');

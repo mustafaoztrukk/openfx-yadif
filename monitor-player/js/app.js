@@ -129,12 +129,12 @@
       else if (/2020|smpte432/.test(c.primaries || '')) say('Bu dosya Rec.709 dışında bir renk uzayıyla etiketli (' + c.primaries + '). Tarayıcı kendi dönüşümünü uygular.', true);
     } catch (e) { /* kare henüz yok */ }
   }
-  const seen = [], STD = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+  const seen = [];
   let vfT = 0, vfC = -1;
   function onFrame(now, meta) {
     newFrame = true; vfT = performance.now();
     const d = meta.mediaTime - mt; mt = meta.mediaTime;
-    if (d > .005 && d < .1) { seen.push(d); if (seen.length > 48) seen.shift(); if (seen.length > 7) { const s = [...seen].sort((a, b) => a - b), avg = s.slice(2, -2).reduce((a, b) => a + b, 0) / (s.length - 4); fpsAuto = STD.reduce((a, b) => Math.abs(b - 1 / avg) < Math.abs(a - 1 / avg) ? b : a); } }
+    if (d > .005 && d < .3) { seen.push(d); if (seen.length > 48) seen.shift(); if (seen.length > 7) fpsAuto = M.fpsFrom(seen); }
     video.requestVideoFrameCallback(onFrame);
   }
   const rvfc = 'requestVideoFrameCallback' in video; if (rvfc) video.requestVideoFrameCallback(onFrame);
@@ -152,16 +152,22 @@
 
   // ---------- yerleşim: aynı ölçekte mm -> piksel ----------
   let cells = [];
+  const coarse = matchMedia('(pointer: coarse)'); let fs = false, rot = false;
+  // Olayın sahne içindeki yeri; sahne 90° çevriliyse eksenler de çevrilir
+  const loc = e => { const r = $('stage').getBoundingClientRect(); return rot ? [e.clientY - r.top, r.right - e.clientX] : [e.clientX - r.left, e.clientY - r.top]; };
   function layout() {
-    const st = $('stage'); st.classList.toggle('quad', tab === QUAD); const W = st.clientWidth, H = st.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), full = document.fullscreenElement === st;
+    const st = $('stage'), full = fs; rot = fs && coarse.matches && tab !== QUAD && innerHeight > innerWidth && size[0] > size[1];
+    st.classList.toggle('quad', tab === QUAD); st.classList.toggle('full', fs); st.classList.toggle('rot', rot); document.body.classList.toggle('fs', fs);
+    const W = st.clientWidth, H = st.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    const quad = tab === QUAD, list = quad ? MONITORS : [byId(tab)], n = quad ? 2 : 1;
-    const bz = full && !quad ? 0 : 11, tagH = full && !quad ? 0 : quad || W < 600 ? 50 : 30, pad = full && !quad ? 0 : quad ? (W < 600 ? 6 : 12) : 22;   // bz: mm
-    const cw = W / n, ch = H / n, maxW = Math.max(...list.map(m => m.mm[0])) + 2 * bz, maxH = Math.max(...list.map(m => m.mm[1])) + 2 * bz;
-    const k = Math.min((cw - 2 * pad) / maxW, (ch - tagH - 2 * pad) / maxH);
+    const quad = tab === QUAD, list = quad ? MONITORS : [byId(tab)];
+    const bz = full && !quad ? 0 : full ? 5 : 11, tagH = full ? (quad ? 26 : 0) : quad || W < 600 ? 50 : 30, pad = full ? (quad ? 5 : 0) : quad ? (W < 600 ? 6 : 12) : 22;   // bz: mm
+    const mm = m => full && !quad ? size : m.mm;                // tek monitörlü tam ekranda panelin değil görüntünün oranı: en büyük resim
+    const maxW = Math.max(...list.map(m => mm(m)[0])) + 2 * bz, maxH = Math.max(...list.map(m => mm(m)[1])) + 2 * bz, fit = n => Math.min((W / n - 2 * pad) / maxW, (H / (list.length / n) - tagH - 2 * pad) / maxH);
+    const n = !quad ? 1 : full ? [1, 2, 4].reduce((a, b) => fit(b) > fit(a) ? b : a) : 2, k = fit(n), cw = W / n, ch = H / (list.length / n);
     cells = list.map((m, i) => {
-      const w = m.mm[0] * k, h = m.mm[1] * k, b = bz * k, x = (i % n) * cw + (cw - w) / 2, y = (i / n | 0) * ch + (ch - tagH - h) / 2;
-      const px = [x, y, w, h].map(v => Math.round(v * dpr)), pa = m.px[0] / m.px[1], ia = size[0] / size[1];
+      const w = mm(m)[0] * k, h = mm(m)[1] * k, b = bz * k, x = (i % n) * cw + (cw - w) / 2, y = (i / n | 0) * ch + (ch - tagH - h) / 2;
+      const px = [x, y, w, h].map(v => Math.round(v * dpr)), ia = size[0] / size[1], pa = full && !quad ? ia : m.px[0] / m.px[1];
       const iw = Math.min(1, ia / pa), ih = Math.min(1, pa / ia);
       return { m, x: px[0] / dpr, y: px[1] / dpr, w: px[2] / dpr, h: px[3] / dpr, b, px, img: [(1 - iw) / 2, (1 - ih) / 2, iw, ih] };
     });
@@ -178,7 +184,7 @@
         else { const a = +S.mark, ia = w / hh, bw = a > ia ? w : hh * a, bh = a > ia ? w / a : hh; h += box(c, X + (w - bw) / 2, Y + (hh - bh) / 2, bw, bh); }
       }
       const z = zoomRect(), u = (S.pin[0] - z[0]) / z[2], v = (S.pin[1] - z[1]) / z[3];
-      if (u > 0 && u < 1 && v > 0 && v < 1) h += `<div class="pin" style="left:${c.x + X + u * w}px;top:${c.y + Y + v * hh}px"></div>`;
+      if (!fs && u > 0 && u < 1 && v > 0 && v < 1) h += `<div class="pin" style="left:${c.x + X + u * w}px;top:${c.y + Y + v * hh}px"></div>`;
     }
     const c = cells[0], cmp = cmpOf(), wp = $('wipe'); wp.hidden = !cmp;
     if (cmp) {
@@ -187,7 +193,7 @@
     }
     $('over').innerHTML = h;
   }
-  function tags() { document.querySelectorAll('[data-de]').forEach(e => { const d = stats[e.dataset.de]; e.textContent = e.dataset.de === S.base ? 'referans' : d ? `${tr(d[0], 1)} (en çok ${tr(d[1], 1)})` : ''; }); document.querySelectorAll('[data-tag]').forEach(e => { const p = params(byId(e.dataset.tag)); const d = stats[e.dataset.tag], w = tab === QUAD && $('stage').clientWidth < 900; e.textContent = e.dataset.tag === S.base ? (w ? 'referans' : 'Fark buna göre ölçülüyor') : d ? `${w ? '' : S.base === 'ref' ? 'Rec.709’dan farkı ' : toBase() + ' göre farkı '}ΔE ${tr(d[0], 1)}, en çok ${tr(d[1], 1)}` : `siyah ${nit(p.Lb)} nit`; }); }
+  function tags() { document.querySelectorAll('[data-de]').forEach(e => { const d = stats[e.dataset.de]; e.textContent = e.dataset.de === S.base ? 'referans' : d ? `${tr(d[0], 1)} (en çok ${tr(d[1], 1)})` : ''; }); document.querySelectorAll('[data-tag]').forEach(e => { const p = params(byId(e.dataset.tag)); const d = stats[e.dataset.tag], w = tab === QUAD && (fs || $('stage').clientWidth < 900); e.textContent = e.dataset.tag === S.base ? (w ? 'referans' : 'Fark buna göre ölçülüyor') : d ? `${w ? '' : S.base === 'ref' ? 'Rec.709’dan farkı ' : toBase() + ' göre farkı '}ΔE ${tr(d[0], 1)}, en çok ${tr(d[1], 1)}` : `siyah ${nit(p.Lb)} nit`; }); }
   const zoomRect = () => { const s = 1 / S.zoom, c = v => Math.min(1 - s, Math.max(0, v - s / 2)); return [c(S.cx), c(S.cy), s, s]; };
 
   function render() {
@@ -420,6 +426,8 @@
     $('ampv').textContent = S.amp === 1 ? '1×, gerçek' : tr(S.amp, 1) + '×'; $('mnat').setAttribute('aria-pressed', S.native); $('mcal').setAttribute('aria-pressed', !S.native); $('cmpwrap').setAttribute('aria-pressed', S.wipe);
     $('legend').hidden = !S.view; if (S.view) $('legend').innerHTML = (S.view === 3 ? HEAT : ZONES).map(([c, t]) => `<span style="--c:${c}">${t}</span>`).join('') + `<span style="--c:transparent">${S.view === 3 ? 'birim: ΔE2000, ' + (S.base === 'ref' ? 'Rec.709 referansına' : toBase() + '') + ' göre' : 'birim: nit'}</span>`;
     const b = []; if (!S.view && S.amp !== 1) b.push(`Renk farkı ${tr(S.amp, 1)} kat büyütüldü`); if (!S.view && S.gain) b.push(`Gölgeler +${S.gain} durak açıldı`); if (b.length) b.push('Monitör gerçekte böyle görünmez');
+    $('fsicon').setAttribute('d', $('playicon').getAttribute('d')); $('fsplay').hidden = !vid && !an; $('fswipe').hidden = tab === QUAD; $('fswipe').setAttribute('aria-pressed', S.wipe);
+    const note = S.view === 3 ? ['Renk farkı haritası: koyu yer aynı, açık yer farklı'] : S.view === 1 ? ['Işık haritası'] : b; $('fsnote').textContent = note.join('. '); $('fsnote').hidden = !note.length;
     $('badge').textContent = b.join('. '); $('badge').hidden = !b.length;
     layout();
   }
@@ -428,7 +436,8 @@
     $('tabs').innerHTML = [[QUAD, 'Dördü yan yana']].concat(MONITORS.map(m => [m.id, (m.id === 'xmp310' ? 'FSI' : m.maker) + ' ' + short(m)])).map(([i, n]) => `<a href="#${i}"${i === tab ? ' aria-current="page"' : ''}>${n}</a>`).join('');
     shiftDirty = true; const nav = $('tabs'), cur = nav.querySelector('[aria-current]'); nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 40;
     $('cmpwrap').hidden = tab === QUAD; $('base').value = S.base;
-    panel(); about(); layout(); dirty = scopeDirty = true; if (old !== tab) scrollTo(0, 0);
+    $('fstabs').innerHTML = [[QUAD, 'Dördü']].concat(MONITORS.map(m => [m.id, short(m).replace('BVM-', '')])).map(([i, n]) => `<button data-tab="${i}" aria-pressed="${i === tab}">${n}</button>`).join('');
+    panel(); about(); ui(); dirty = scopeDirty = true; if (old !== tab && !fs) scrollTo(0, 0);
   }
 
   $('src').innerHTML = PATTERNS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
@@ -443,8 +452,31 @@
   $('seek').oninput = e => { if (video.duration) video.currentTime = e.target.value / 1000 * video.duration; };
   $('rate').onchange = e => { video.playbackRate = +e.target.value; }; $('vol').oninput = e => { video.volume = +e.target.value; }; $('fps').onchange = ui;
   $('loop').onclick = e => { video.loop = !video.loop; e.currentTarget.setAttribute('aria-pressed', video.loop); };
-  const goFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else { const s = $('stage'), f = s.requestFullscreen || s.webkitRequestFullscreen; if (!f) say('Bu tarayıcı tam ekrana izin vermiyor.'); else Promise.resolve(f.call(s)).catch(() => say('Tam ekran burada kapalı. Sayfayı kendi sekmesinde açıp yeniden deneyin.')); } };
-  $('full').onclick = goFull; document.addEventListener('fullscreenchange', () => layout());
+  // ---------- tam ekran ----------
+  let byTurn = false, barT = 0;                               // byTurn: telefon yan çevrildiği için açıldı
+  const nativeOn = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function bar(on) { clearTimeout(barT); $('fsbar').hidden = !on; if (on) barT = setTimeout(() => bar(false), 4000); }
+  function setFull(on, turn) {
+    fs = on; byTurn = on && !!turn; bar(on); ui(); chart(); scopeDirty = true;
+    if (!on && nativeOn()) { const x = document.exitFullscreen || document.webkitExitFullscreen; Promise.resolve(x.call(document)).catch(() => {}); }
+  }
+  function goFull() {
+    if (fs) return setFull(false);
+    setFull(true);                                            // önce sayfayı kapla; tarayıcı izin verirse kendi çubuklarını da gizlesin
+    const d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (f) try { Promise.resolve(f.call(d)).catch(() => {}); } catch (e) { /* sayfa içi tam ekran yeter */ }
+  }
+  $('full').onclick = $('fsopen').onclick = goFull; $('fsclose').onclick = () => setFull(false);
+  let hadNative = false; for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { const on = !!nativeOn(); if (hadNative && !on && fs) setFull(false); hadNative = on; layout(); });
+  $('fsplay').onclick = togglePlay; $('fsseek').oninput = e => { if (video.duration) video.currentTime = e.target.value / 1000 * video.duration; };
+  $('fswipe').onclick = () => { S.wipe = !S.wipe; ui(); touch(); }; $('fstabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) location.hash = b.dataset.tab; };
+  for (const n of ['pointerdown', 'input', 'click']) $('fsbar').addEventListener(n, () => bar(true));
+  const side = matchMedia('(orientation: landscape) and (max-height: 500px)');
+  const turned = () => {                                      // telefonu yan çevirmek tam ekranı açar, geri çevirmek kapatır
+    if (!coarse.matches || /INPUT|TEXTAREA/.test((document.activeElement || {}).tagName) && /text|decimal/.test(document.activeElement.inputMode || document.activeElement.type)) return;
+    if (side.matches && !fs) setFull(true, true); else if (!side.matches && fs && byTurn) setFull(false);
+  };
+  side.addEventListener('change', turned); addEventListener('resize', () => { if (fs) layout(); });
   const bind = (id, k, num) => { const e = $(id); e.value = S[k]; e.addEventListener('input', () => { S[k] = num ? +e.value : e.value; if (id === 'lux') { tags(); sync(); } ui(); touch(); }); };
   bind('chan', 'chan', 1); bind('gain', 'gain', 1); bind('lux', 'lux', 1); bind('zoom', 'zoom', 1); bind('mark', 'mark'); bind('range', 'range'); bind('wmode', 'wmode'); bind('view', 'view', 1); bind('amp', 'amp', 1);
   $('base').innerHTML = '<option value="ref">Rec.709 referansı</option>' + MONITORS.map(m => `<option value="${m.id}">${short(m)}</option>`).join('');
@@ -454,27 +486,30 @@
 
   // Bölme çizgisi
   const wp = $('wipe'), setSplit = v => { S.split = Math.min(1, Math.max(0, v)); overlay(); touch(); };
-  wp.onpointerdown = e => { wp.setPointerCapture(e.pointerId); wp.onpointermove = q => setSplit((q.clientX - $('stage').getBoundingClientRect().left - cells[0].x) / cells[0].w); };
+  wp.onpointerdown = e => { wp.setPointerCapture(e.pointerId); wp.onpointermove = q => setSplit((loc(q)[0] - cells[0].x) / cells[0].w); };
   wp.onpointerup = wp.onpointercancel = () => { wp.onpointermove = null; };
   wp.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); setSplit(S.split + d); } };
 
   // Ölçer ve kaydırma
-  const uvOf = e => { const t = e.target.closest('.scr'); if (!t) return null; const c = cells[+t.dataset.i], r = t.getBoundingClientRect(), z = zoomRect(), u = ((e.clientX - r.left) / r.width - c.img[0]) / c.img[2], v = ((e.clientY - r.top) / r.height - c.img[1]) / c.img[3]; return u < 0 || v < 0 || u > 1 || v > 1 ? null : [z[0] + u * z[2], z[1] + v * z[3], r.width * c.img[2], r.height * c.img[3]]; };
-  let drag = null;
-  $('cells').addEventListener('pointerdown', e => { const p = uvOf(e); if (p) drag = { x: e.clientX, y: e.clientY, cx: zoomRect()[0] + .5 / S.zoom, cy: zoomRect()[1] + .5 / S.zoom, p, moved: false }; });
+  const uvOf = e => { const t = e.target.closest('.scr'); if (!t) return null; const c = cells[+t.dataset.i], [x, y] = loc(e), z = zoomRect(), u = ((x - c.x) / c.w - c.img[0]) / c.img[2], v = ((y - c.y) / c.h - c.img[1]) / c.img[3]; return u < 0 || v < 0 || u > 1 || v > 1 ? null : [z[0] + u * z[2], z[1] + v * z[3], c.w * c.img[2], c.h * c.img[3]]; };
+  let drag = null, panned = false;
+  $('cells').addEventListener('pointerdown', e => { const p = uvOf(e), [x, y] = loc(e); if (p) drag = { x, y, cx: zoomRect()[0] + .5 / S.zoom, cy: zoomRect()[1] + .5 / S.zoom, p, moved: false }; });
   addEventListener('pointermove', e => {
-    if (drag && S.zoom > 1 && (drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)) { drag.moved = true; S.cx = drag.cx - (e.clientX - drag.x) / drag.p[2] / S.zoom; S.cy = drag.cy - (e.clientY - drag.y) / drag.p[3] / S.zoom; overlay(); touch(); return; }
+    const [x, y] = drag ? loc(e) : [0, 0];
+    if (drag && S.zoom > 1 && (drag.moved || Math.hypot(x - drag.x, y - drag.y) > 4)) { drag.moved = true; S.cx = drag.cx - (x - drag.x) / drag.p[2] / S.zoom; S.cy = drag.cy - (y - drag.y) / drag.p[3] / S.zoom; overlay(); touch(); return; }
     if (e.target.closest && e.target.closest('.scr')) { const p = uvOf(e); if (p) probe(p); }
   });
-  addEventListener('pointerup', () => { if (drag && !drag.moved) { S.pin = [drag.p[0], drag.p[1]]; overlay(); touch(); } drag = null; });
+  addEventListener('pointerup', () => { panned = !!drag && drag.moved; if (drag && !drag.moved && !fs) { S.pin = [drag.p[0], drag.p[1]]; overlay(); touch(); } drag = null; });
 
   // Sürükle bırak
   const st = $('stage');
+  st.addEventListener('click', e => { if (fs && !panned && !e.target.closest('button,input,#wipe,#fsbar')) bar($('fsbar').hidden); });
   for (const n of ['dragenter', 'dragover']) document.addEventListener(n, e => { e.preventDefault(); st.classList.add('drop'); });
   document.addEventListener('dragleave', e => { if (!e.relatedTarget) st.classList.remove('drop'); });
   document.addEventListener('drop', e => { e.preventDefault(); st.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
 
   addEventListener('keydown', e => {
+    if (e.key === 'Escape' && fs) return setFull(false);
     if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     const k = e.key, m = '12345'.indexOf(k);
     if (k === ' ' && !/BUTTON|SUMMARY|A/.test(e.target.tagName)) togglePlay(); else if (k === 'ArrowLeft') step(-1); else if (k === 'ArrowRight') step(1);
@@ -498,7 +533,7 @@
     if (src.kind === 'vid' && (newFrame || (!rvfc && !video.paused)) && video.readyState >= 2) grab();
     if (dirty) { dirty = false; render(); }
     if (scopeDirty && now - scopeT > 140) { scopeT = now; scopeDirty = false; measure(); }
-    if (src.kind === 'vid') { $('tc').textContent = tc(video.currentTime, fps()); if (video.duration && document.activeElement !== $('seek')) $('seek').value = 1000 * video.currentTime / video.duration; }
+    if (src.kind === 'vid') { $('tc').textContent = tc(video.currentTime, fps()); if (video.duration) for (const id of ['seek', 'fsseek']) if (document.activeElement !== $(id) || !video.paused) $(id).value = 1000 * video.currentTime / video.duration; }
     else $('tc').textContent = src.kind === 'pat' && src.p.anim ? tc(clock, 24) : '00:00:00:00';
     requestAnimationFrame(loop);
   }
@@ -507,6 +542,6 @@
   addEventListener('hashchange', route);
   const ro = new ResizeObserver(() => { layout(); chart(); scopeDirty = true; }); ro.observe(st);
   src.p = PATTERNS.find(p => p.id === S.pat) || PATTERNS[0];
-  route(); pattern(S.pat); requestAnimationFrame(loop);
-  MP.app = { get S() { return S; }, get stats() { return stats; }, kind, get R() { return R; }, get cells() { return cells; }, get src() { return src; }, video, params, render, layout, openFile, pattern, touch, env, get size() { return size; }, get fps() { return fpsAuto; } };
+  route(); pattern(S.pat); turned(); requestAnimationFrame(loop);
+  MP.app = { get S() { return S; }, get stats() { return stats; }, kind, get R() { return R; }, get cells() { return cells; }, get src() { return src; }, video, params, render, layout, get full() { return fs; }, get rot() { return rot; }, openFile, pattern, touch, env, get size() { return size; }, get fps() { return fpsAuto; } };
 })();

@@ -12,6 +12,11 @@ SDR Rec.709 görüntüyü dört referans monitörün davranışıyla gösteren v
 "Fark neye göre" seçimi ölçümün referansını belirler: Rec.709 veya monitörlerden biri. Dörtlü görünümdeki "Birbirlerinden farkı"
 düğmeleri iki monitörü bölünmüş ekranda açar.
 
+### Telefonda
+
+Video "Galeriden seç" veya "Dosyalardan seç" ile açılır. Tam ekran sahnenin köşesindeki düğmeyle ya da telefon yan çevrilince açılır;
+tarayıcının tam ekran özelliğine bağlı değildir (iPhone sayfalara vermez). Tek monitörde görüntü telefon dikken 90° çevrilir.
+
 ### HX3110 ile CG1
 
 İkisi için de DCI-P3 ana renkleri kabul edildi; aradaki fark D65 beyazından gelir. Sony'nin fabrika D65'i ofsetlidir

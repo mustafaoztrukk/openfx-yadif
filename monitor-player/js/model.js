@@ -140,7 +140,16 @@
   /* Panelin siyah tabanının altında kalan sinyal: kayıpsız 2,4 eğrisi hangi sinyalde tabana ulaşıyor? */
   const buried = (Lw, Lb) => Math.pow(Lb / Lw, 1 / 2.4);
 
-  const api = { PRIMARIES, WHITES, mul, mulV, inv, rgbToXYZ, srgbDec, srgbEnc, eotfParams, eotf, contrastOf, blackOf, ablLimit, peakOf, setup, light, host, buried, lab, dE2000, refLab, monLab, deltaE, REF };
+  /* Kare hızı: d, art arda gösterilen karelerin medya zamanı farkları (sn). Cihaz yetişemeyip kare atlarsa farklar
+     tek kare süresinin katı olur; bu yüzden toplam süre, içindeki gerçek kare sayısına bölünür. */
+  const STD_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+  function fpsFrom(d) {
+    const base = [...d].sort((a, b) => a - b)[Math.floor(d.length * .2)], est = d.reduce((a, x) => a + Math.round(x / base), 0) / d.reduce((a, x) => a + x, 0);
+    let m = 1; while (est * m < 22) m++;                      // her karenin atlandığı durum: 12,5 aslında 25
+    return STD_FPS.reduce((a, b) => Math.abs(b - est * m) < Math.abs(a - est * m) ? b : a);
+  }
+
+  const api = { fpsFrom, PRIMARIES, WHITES, mul, mulV, inv, rgbToXYZ, srgbDec, srgbEnc, eotfParams, eotf, contrastOf, blackOf, ablLimit, peakOf, setup, light, host, buried, lab, dE2000, refLab, monLab, deltaE, REF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.MP = root.MP || {}).model = api;
 })(typeof window !== 'undefined' ? window : globalThis);

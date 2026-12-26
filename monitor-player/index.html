@@ -27,6 +27,12 @@
         <canvas id="gl" aria-hidden="true"></canvas>
         <div id="over"></div>
         <div id="wipe" role="slider" tabindex="0" aria-label="Karşılaştırma çizgisi" aria-valuemin="0" aria-valuemax="100" hidden></div>
+        <button id="fsopen" aria-label="Tam ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM4 15h2v3h3v2H4zM18 15h2v5h-5v-2h3z"/></svg></button>
+        <p id="fsnote" hidden></p>
+        <div id="fsbar" hidden>
+          <div class="row"><button id="fsplay" class="ico" aria-label="Oynat veya duraklat"><svg viewBox="0 0 24 24"><path id="fsicon" d="M7 4l13 8-13 8z"/></svg></button><input id="fsseek" class="vid" type="range" min="0" max="1000" value="0" aria-label="Zaman çizgisi"><span class="gap"></span><button id="fswipe">Böl</button><button id="fsclose" class="solid">Kapat</button></div>
+          <div class="row" id="fstabs"></div>
+        </div>
         <button id="tap" class="solid" hidden>Videoyu başlat</button>
         <p id="msg" role="status" hidden></p>
       </div>

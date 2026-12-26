@@ -81,6 +81,11 @@ test('farkı büyütme: 1× gerçek görüntüdür, referansın kendisi değişm
   const m = mon('cg2700x'), s = { ...m.def, gamut: 'native' }, c = [.5, .4, .35], a = M.host(M.setup(m, s, env, 0), c), b = M.host(M.setup(m, s, { ...env, amp: 3 }, 0), c), r = M.host(M.setup(M.REF, M.REF.def, env, 0), c);
   assert.ok(Math.abs(b[0] - r[0]) > 2 * Math.abs(a[0] - r[0])); M.host(M.setup(M.REF, M.REF.def, { ...env, amp: 5 }, 0), c).forEach((x, i) => near(x, r[i], 1e-9));
 });
+test('kare hızı: milisaniyeye yuvarlanmış zamanlar ve atlanan karelerle de doğru', () => {
+  const ms = t => Math.round(t * 1000) / 1000, run = (f, skip) => { const d = []; let p = 0; for (let i = 1; d.length < 48; i++) { if (skip(i)) continue; d.push(ms(i / f) - ms(p / f)); p = i; } return M.fpsFrom(d); };
+  for (const f of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]) { assert.equal(run(f, () => false), f); assert.equal(run(f, i => i % 5 === 0), f, f + ' beşte bir atlama'); assert.equal(run(f, i => i % 7 === 3 || i % 7 === 4), f, f + ' ikili atlama'); }
+  for (const f of [23.976, 24, 25, 29.97, 30]) assert.equal(run(f, i => i % 2 === 1), f, f + ' her ikinci kare atlanıyor');
+});
 test('profil bütünlüğü: her kaynak ve seçenek tanımlı', () => {
   for (const m of MONITORS) {
     m.spec.forEach(s => { assert.ok(SRC[s[3]], s[0]); assert.ok(NAMES.kind[s[2]], s[0]); });
