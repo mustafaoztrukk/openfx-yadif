@@ -3,6 +3,22 @@
 SDR Rec.709 görüntüyü dört referans monitörün davranışıyla gösteren video oynatıcı. Kurulum yok:
 `index.html` dosyasını güncel bir tarayıcıda açın, videonuzu sürükleyip bırakın. Dosyalar cihazdan çıkmaz.
 
+## İki renk kipi
+
+- **Panelin kendi rengi** (varsayılan): Rec.709 sinyal, monitör Native ayarındaymış gibi panelin kendi ana renkleriyle çizilir.
+  Dört monitörün renk farkı burada görünür ve kare başına ΔE2000 olarak ölçülür.
+- **Rec.709'a kalibre**: renkler eşleşir; siyah, parlaklık sınırı ve kadraj farkı kalır.
+
+| Monitör | Native K / Y / M (xy) | Dayanak |
+|---|---|---|
+| CG2700X | 0,6894 0,3085 / 0,2080 0,7333 / 0,1503 0,0449 | Monitörün EDID kaydı (linuxhw/EDID) |
+| XMP310 | 0,6835 0,3046 / 0,2441 0,7089 / 0,1435 0,0556 | Varsayım: aynı boyda QD-OLED kullanan ASUS ve Gigabyte modellerinin EDID'si |
+| HX3110, CG1 | DCI-P3 | Varsayım: üreticiler yayımlamıyor |
+
+Kolorimetreyle ölçtüğünüz değerleri monitör bölümündeki "Native renk noktaları" alanına yazabilirsiniz.
+
+## Rec.709'a kalibre kipte
+
 | Bölüm | Simüle edilen siyah (100 nit beyaz) | Tam beyazda sınır | Panel |
 |---|---|---|---|
 | Sony BVM-HX3110 | 0,001 nit (varsayım; Sony kontrast yayımlamıyor) | 1.000 nit | 4096×2160 LCD |
@@ -24,7 +40,7 @@ tarayıcı testi farkı 1 kod sınırında yakalar.
 
 ## Sınırlar
 
-- Ekranınızın gösteremediği siyah ve parlaklık eklenemez. Fark için false color, gölge yükseltme ve piksel ölçeri kullanın.
+- Ekranınızın gösteremediği siyah ve parlaklık eklenemez. Fark için ışık haritası, gölge yükseltme ve piksel ölçeri kullanın.
 - Çıkış 8 bit. ProRes ve DNxHR tarayıcıda açılmaz.
 - Görüş açısı, tepki süresi, homojenlik, metamerizm ve HDR modları simüle edilmez.
 - Son renk kararı için kullanılmaz. Üreticilerle bağlantısı yoktur.

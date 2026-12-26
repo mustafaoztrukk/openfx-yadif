@@ -80,6 +80,43 @@
     c.globalCompositeOperation = 'source-over';
   }
 
+  // --- Gündüz sahnesi: ten, gökyüzü, yeşillik, meyve; panel renk farkı en iyi burada seçilir ---
+  function day(c) {
+    const r = rng(11), lin = (x0, y0, x1, y1, ...s) => { const q = c.createLinearGradient(x0, y0, x1, y1); s.forEach((k, i) => q.addColorStop(i / (s.length - 1), k)); return q; };
+    const path = (f, d) => { c.fillStyle = f; c.fill(new Path2D(d)); }, dot = (x, y, a, b, f) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
+    c.fillStyle = lin(0, 0, 0, 620, '#3a78bd', '#7fb0db', '#d5e4ea'); c.fillRect(0, 0, W, 640);
+    for (const [x, y, k] of [[330, 150, 1.2], [830, 90, .8], [1010, 230, .6]]) for (const [a, b, q] of [[0, 0, 70], [70, 14, 58], [-72, 18, 52], [128, 30, 34], [20, 30, 66]]) { dot(x + a * k, y + b * k + 9, q * 1.25 * k, q * .55 * k, '#c3d3e0'); dot(x + a * k, y + b * k, q * 1.25 * k, q * .55 * k, '#f3f4f2'); }
+    path(lin(0, 420, 0, 640, '#7f9fae', '#8fb09a'), 'M0 520Q240 400 520 480T1010 440T1500 470T1920 420V700H0Z');
+    path(lin(0, 500, 0, 760, '#5d8a4e', '#7ea055'), 'M0 610Q300 520 700 590T1360 560T1920 600V800H0Z');
+    for (let i = 0; i < 34; i++) { const x = r() * 1250, y = 590 + r() * 34, q = 14 + r() * 20; dot(x, y, q, q * 1.15, '#31582f'); dot(x - q * .3, y - q * .35, q * .6, q * .7, '#5b8a3d'); }
+    c.fillStyle = lin(0, 660, 0, H, '#7da343', '#4c7a2b', '#34591f'); c.fillRect(0, 660, W, H - 660);
+    for (let i = 0; i < 2600; i++) { const y = 670 + Math.pow(r(), .8) * 410, h = (y - 640) * .09 + 3; c.strokeStyle = ['#8fb84a', '#3f6b24', '#a7c45a', '#5b8c32'][i & 3]; c.lineWidth = 1 + (y - 660) / 260; c.beginPath(); const x = r() * W; c.moveTo(x, y); c.lineTo(x + (r() - .5) * h, y - h); c.stroke(); }
+    for (let i = 0; i < 150; i++) { const y = 740 + r() * 330, q = (y - 620) / 60, x = r() * 1180, f = ['#c8242f', '#e9b41e', '#7a4bb0', '#e8e4dc', '#d9578c'][i % 5]; for (let k = 0; k < 5; k++) dot(x + Math.cos(k * 1.257) * q, y + Math.sin(k * 1.257) * q, q * .75, q * .75, f); dot(x, y, q * .5, q * .5, '#e7c22d'); }
+    // Meyve tezgâhı
+    path('#0003', 'M1190 1010H1920V1060H1150Z'); c.fillStyle = '#6d4a2c'; c.fillRect(1236, 330, 18, 690); c.fillRect(1880, 330, 18, 690);
+    path('#3b2a1c', 'M1254 520H1880V640H1254Z'); path(lin(0, 850, 0, 1010, '#9a6b3c', '#5f3f22'), 'M1220 850H1920V1012H1220Z'); for (let y = 890; y < 1010; y += 40) { c.fillStyle = '#4a301a'; c.fillRect(1220, y, 700, 4); }
+    for (let i = 0; i < 8; i++) { const x = 1200 + i * 92; path(i % 2 ? '#e9e6de' : '#b8232b', `M${x + 24} 250H${x + 116}L${x + 92} 360Q${x + 46} 400 ${x} 360Z`); path('#0002', `M${x + 4} 340H${x + 96}L${x + 92} 360Q${x + 46} 400 ${x} 360Z`); }
+    [['#c4202a', '#e8584e', '#7c0f18'], ['#e27d1c', '#f6b05a', '#a04e0c'], ['#e3c221', '#f6e67e', '#a5850f'], ['#6c9e2c', '#a9cc62', '#3f661a'], ['#5a2f6e', '#8f62a4', '#341642']].forEach(([m, l, d], k) => {
+      const x = 1232 + k * 136; path('#a87848', `M${x} 700H${x + 128}L${x + 122} 850H${x + 6}Z`); path('#7c5530', `M${x} 700H${x + 128}V716H${x}Z`);
+      for (const [n, y] of [[3, 640], [4, 664], [4, 692]]) for (let i = 0; i < n; i++) { const q = x + 64 + (i - (n - 1) / 2) * 31; dot(q, y, 19, 19, d); dot(q - 2, y - 2, 17, 17, m); dot(q - 7, y - 8, 5.5, 4.5, l); }
+    });
+    // İki kişi: açık ve koyu ten
+    const person = (x, y, k, skin, lite, dark, hair, top, topd, lip) => {
+      c.save(); c.translate(x, y); c.scale(k, k);
+      path(topd, 'M-190 430Q-190 210 -70 178H70Q190 210 190 430Z'); path(top, 'M-190 430Q-190 210 -70 178H20Q70 260 60 430Z');
+      path(hair, 'M-104 -10Q-120 -150 0 -158Q120 -150 106 -6Q112 70 84 96H-84Q-110 60 -104 -10Z');
+      path(dark, 'M-40 70H40V170Q0 226 -40 170Z'); path(skin, 'M-40 90Q-10 130 8 120V190Q-24 196 -40 170Z');
+      path(dark, 'M-84 -30Q-80 -112 0 -114Q80 -112 84 -30Q84 60 40 98Q0 128 -40 98Q-84 60 -84 -30Z'); path(skin, 'M-84 -30Q-80 -112 0 -114Q44 -112 58 -30Q62 60 22 108Q-10 122 -40 98Q-84 60 -84 -30Z');
+      c.globalAlpha = .55; dot(-46, 26, 24, 18, lite); dot(-22, -70, 40, 20, lite); c.globalAlpha = 1;
+      path(hair, 'M-90 -20Q-86 -130 10 -128Q92 -120 92 -14Q60 -60 40 -88Q-20 -60 -90 -20Z');
+      for (const e of [-34, 34]) { dot(e, -14, 12, 7, '#f1ece6'); dot(e + 2, -14, 6, 6.5, '#2b1b12'); c.strokeStyle = hair; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(e - 15, -34); c.quadraticCurveTo(e, -42, e + 15, -34); c.stroke(); }
+      c.strokeStyle = dark; c.lineWidth = 5; c.beginPath(); c.moveTo(4, -8); c.quadraticCurveTo(14, 24, -4, 28); c.stroke();
+      path(lip, 'M-26 58Q-8 48 0 53Q10 48 28 58Q2 82 -26 58Z'); c.restore();
+    };
+    person(420, 560, 1.22, '#d9a184', '#eec1a6', '#b27a5e', '#6a3d22', '#1f7f86', '#145a62', '#b84f4c');
+    person(850, 590, 1.16, '#7d4f36', '#a8714f', '#593522', '#1c1310', '#d8722a', '#a34f17', '#8a3b36');
+  }
+
   // --- Ölçüm desenleri ---
   const label = (c, s, x, y, v) => { g(c, v === undefined ? .55 : v); c.font = '500 26px "Barlow",Arial,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); };
   const bars = c => {
@@ -116,6 +153,7 @@
   const checker = c => { for (let i = 0; i < 16; i++) { g(c, (i % 4 + (i / 4 | 0)) % 2); c.fillRect(i % 4 * 480, (i / 4 | 0) * 270, 480, 270); } };
 
   (window.MP = window.MP || {}).PATTERNS = [
+    { id: 'day', name: 'Gündüz sahnesi (ten, doğa, meyve)', draw: day },
     { id: 'night', name: 'Gece sahnesi (hareketli)', anim: night },
     { id: 'near', name: 'Siyaha yakın basamaklar', draw: near },
     { id: 'bars', name: 'HD renk çubukları ve PLUGE', draw: bars },

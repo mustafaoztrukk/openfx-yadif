@@ -22,8 +22,8 @@ test('GLSL ile JS modeli aynı çıktıyı veriyor (4 monitör × ayarlar × yam
     const cols = [[0, 0, 0], [3, 3, 3], [8, 8, 8], [20, 20, 20], [64, 64, 64], [128, 128, 128], [200, 200, 200], [255, 255, 255], [191, 0, 0], [0, 191, 0], [0, 0, 191], [200, 141, 106], [12, 30, 60], [255, 255, 0], [90, 10, 70], [30, 90, 40]];
     const x = c.getContext('2d'); cols.forEach((k, i) => { x.fillStyle = `rgb(${k})`; x.fillRect(i * 16, 0, 16, 16); }); R.upload(c, 256, 16);
     let worst = 0, n = 0, at = ''; const d = new Uint8Array(4), base = { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb', lux: 0, gain: 0, p3: R.p3 };
-    for (const m of MP.MONITORS) for (const set of [{}, { eotf: '1886' }, { gamut: 'p3' }, { white: m.whites[m.whites.length - 1] }, { lw: 400 }, { eotf: m.eotfs[0] }].concat(m.due ? [{ due: 'bri' }, { eotf: 'srgb' }] : []))
-      for (const env of [{}, { lux: 50 }, { gain: 5 }, { mode: 'abs', nits: 300 }, { cr: 1000 }, { eotf: '2.2' }]) {
+    for (const m of MP.MONITORS) for (const set of [{}, { eotf: '1886' }, { gamut: 'p3' }, { gamut: 'native' }, { white: m.whites[m.whites.length - 1] }, { lw: 400 }, { eotf: m.eotfs[0] }].concat(m.due ? [{ due: 'bri' }, { eotf: 'srgb' }] : []))
+      for (const env of [{}, { lux: 50 }, { gain: 5 }, { amp: 3 }, { mode: 'abs', nits: 300 }, { cr: 1000 }, { eotf: '2.2' }]) {
         const p = M.setup(m, { ...m.def, ...set }, { ...base, ...env }, 60);
         R.clear(); R.draw([0, 0, 512, 32], [0, 0, 1, 1], [0, 0, 1, 1], [1, 0], 0, 0, p, null, false);
         cols.forEach((k, i) => { gl.readPixels(i * 32 + 16, A.R.canvas.height - 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d);
@@ -32,6 +32,26 @@ test('GLSL ile JS modeli aynı çıktıyı veriyor (4 monitör × ayarlar × yam
     A.pattern('night'); return { worst, n, at };
   });
   assert.ok(r.n > 5000); assert.ok(r.worst <= 1.01, `${r.worst} ${r.at}`);
+});
+
+test('ΔE haritası (GLSL) JS ile aynı basamağı veriyor', async () => {
+  const bad = await pg.evaluate(() => {
+    const A = MP.app, R = A.R, gl = R.gl, M = MP.model, N = 200, c = document.createElement('canvas'); c.width = N * 4; c.height = 8; const x = c.getContext('2d'), cols = []; let q = 5;
+    const rnd = () => (q = q * 16807 % 2147483647) % 256; for (let i = 0; i < N; i++) { const k = [rnd(), rnd(), rnd()]; cols.push(k); x.fillStyle = `rgb(${k})`; x.fillRect(i * 4, 0, 4, 8); } R.upload(c, N * 4, 8);
+    const T = [1, 2, 4, 6, 9], C = [28, 74, 138, 209, 255, 255], G = [28, 43, 69, 107, 173, 237], d = new Uint8Array(4), out = [];
+    for (const m of MP.MONITORS) { const p = M.setup(m, { ...m.def, gamut: 'native' }, { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb', lux: 0, gain: 0, p3: R.p3 }, 0);
+      R.clear(); R.draw([0, 0, N * 4, 8], [0, 0, 1, 1], [0, 0, 1, 1], [1, 0], 0, 3, p, null, false);
+      cols.forEach((k, i) => { const e = M.deltaE(p, k.map(v => v / 255)); if (T.some(t => Math.abs(t - e) < .02)) return; const z = T.filter(t => e >= t).length; gl.readPixels(i * 4 + 2, R.canvas.height - 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); if (Math.abs(d[0] - C[z]) > 2 || Math.abs(d[1] - G[z]) > 2) out.push([m.id, k, e, d[0], d[1]]); }); }
+    A.pattern('night'); return out;
+  });
+  assert.deepEqual(bad, []);
+});
+
+test('açılışta dört panelin kendi rengi görünür; kalibre kipte fark kaybolur', async () => {
+  const st = () => pg.evaluate(async () => { await new Promise(r => setTimeout(r, 900)); return JSON.parse(JSON.stringify(MP.app.stats)); });
+  assert.equal(await pg.evaluate(() => MP.app.cells.length), 4); await pg.evaluate(() => MP.app.pattern('gamut')); const a = await st();
+  assert.ok(a.cg2700x[0] > a.xmp310[0] && a.xmp310[0] > a.cg1[0] && a.cg1[0] > 1, JSON.stringify(a)); assert.match(await pg.textContent('[data-tag=cg2700x]'), /ΔE/); assert.ok(await pg.locator('#stab tbody tr').count() > 12);
+  await pg.click('#mcal'); const b = await st(); assert.ok(Object.values(b).every(v => v[0] < .3), JSON.stringify(b)); await pg.click('#mnat');
 });
 
 test('17:9 panelde UHD görüntü 3840/4096 genişlik kaplar, 16:9 panelde tamamını', async () => {

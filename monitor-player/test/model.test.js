@@ -47,6 +47,27 @@ test('mutlak kipte nit korunur, D93 beyazı kırpılmaz', () => {
   near(M.srgbDec(M.host(M.setup(m, m.def, { ...env, mode: 'abs', nits: 400 }, 0), [1, 1, 1])[1]), 0.25, 1e-4);
   const h = M.host(M.setup(m, { ...m.def, white: 'D93' }, env, 0), [1, 1, 1]); near(Math.max(...h), 1, 1e-6); assert.ok(h[0] < h[2]);
 });
+test('CIEDE2000 yayımlanmış test çiftleriyle aynı (Sharma ve ark.)', () => {
+  for (const [a, b, d] of [[[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425], [[50, 2.5, 0], [50, 0, -2.5], 4.3065], [[50, 2.5, 0], [73, 25, -18], 27.1492], [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644], [[2.0776, .0795, -1.135], [.9033, -.0636, -.5514], .9082]]) near(M.dE2000(a, b), d, 1e-4);
+});
+test('native kip: beyaz ve gri değişmez, doygun renk ve ten kayar; kalibre kipte renkler eşleşir', () => {
+  for (const m of MONITORS) {
+    const n = M.setup(m, { ...m.def, gamut: 'native' }, env, 0), c = M.setup(m, m.def, env, 0);
+    near(M.light(n, [1, 1, 1]).xy[0], .3127, 1e-6); assert.ok(M.deltaE(n, [.5, .5, .5]) < .1);
+    assert.ok(M.deltaE(n, [0, 1, 0]) > 5 && M.deltaE(n, [.78, .58, .47]) > 2, m.id); assert.ok(M.deltaE(c, [0, 1, 0]) < .3 && M.deltaE(c, [.78, .58, .47]) < .3, m.id);
+  }
+});
+test('native renk noktaları üreticinin kapsama iddialarıyla tutarlı', () => {
+  const uv = ([x, y]) => [4 * x / (12 * y - 2 * x + 3), 9 * y / (12 * y - 2 * x + 3)], area = p => p.reduce((a, q, i) => a + q[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * q[1], 0) / 2;
+  const cover = (S, C) => { let o = S; if (area(C) < 0) C = [...C].reverse(); C.forEach((A, i) => { const B = C[(i + 1) % 3], f = p => (B[0] - A[0]) * (p[1] - A[1]) - (B[1] - A[1]) * (p[0] - A[0]), n = [];
+    o.forEach((P, j) => { const Q = o[(j + 1) % o.length], u = f(P), v = f(Q); if (u >= 0) n.push(P); if (u * v < 0) n.push(P.map((x, k) => x + u / (u - v) * (Q[k] - x))); }); o = n; }); return Math.abs(area(o) / area(S)) * 100; };
+  const cg = mon('cg2700x').native.xy, q = mon('xmp310').native.xy;
+  near(cover(M.PRIMARIES.p3, cg), 98, 1, 'EIZO: P3 %98'); near(cover(M.PRIMARIES.adobe, cg), 99, 1.1, 'EIZO: Adobe RGB %99'); assert.ok(cover(M.PRIMARIES['2020'].map(uv), q.map(uv)) > 80, 'FSI: BT.2020 %80 üstü');
+});
+test('farkı büyütme: 1× gerçek görüntüdür, referansın kendisi değişmez', () => {
+  const m = mon('cg2700x'), s = { ...m.def, gamut: 'native' }, c = [.5, .4, .35], a = M.host(M.setup(m, s, env, 0), c), b = M.host(M.setup(m, s, { ...env, amp: 3 }, 0), c), r = M.host(M.setup(M.REF, M.REF.def, env, 0), c);
+  assert.ok(Math.abs(b[0] - r[0]) > 2 * Math.abs(a[0] - r[0])); M.host(M.setup(M.REF, M.REF.def, { ...env, amp: 5 }, 0), c).forEach((x, i) => near(x, r[i], 1e-9));
+});
 test('profil bütünlüğü: her kaynak ve seçenek tanımlı', () => {
   for (const m of MONITORS) {
     m.spec.forEach(s => { assert.ok(SRC[s[3]], s[0]); assert.ok(NAMES.kind[s[2]], s[0]); });

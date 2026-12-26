@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rec.709 monitör simülatörü</title>
-<meta name="claude:search" content="Video oynatıcı ve referans monitör simülatörü. Kendi videonuzu açıp Sony BVM-HX3110, EIZO CG1, EIZO CG2700X ve FSI XMP310 monitörlerinin SDR Rec.709 görüntüsünü ayrı bölümlerde veya yan yana izlersiniz. Siyah seviyesi, EOTF, ABL, dalga formu, vektörskop, false color ve kaynaklı teknik veriler içerir. Nötr gri bir grading odası görünümündedir.">
+<meta name="claude:search" content="Video oynatıcı ve referans monitör simülatörü. Kendi videonuzu veya fotoğrafınızı açıp Sony BVM-HX3110, EIZO CG1, EIZO CG2700X ve FSI XMP310 panellerinin kendi rengini yan yana, Rec.709 referansıyla karşılaştırırsınız. ΔE renk farkı haritası, fark büyütme, dalga formu, vektörskop ve kaynaklı teknik veriler içerir. Nötr gri bir grading odası görünümündedir.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -16,6 +16,11 @@
 <main>
   <section class="work" aria-label="Oynatıcı">
     <div class="left">
+      <div class="bar mode">
+        <div class="seg" role="group" aria-label="Renk kipi"><button id="mnat" aria-pressed="true">Panelin kendi rengi</button><button id="mcal" aria-pressed="false">Rec.709’a kalibre</button></div>
+        <label class="sel"><span>Görünüm</span><select id="view"><option value="0">Görüntü</option><option value="3">Renk farkı haritası (ΔE)</option><option value="1">Işık haritası (nit)</option></select></label>
+        <label class="sel amp"><span>Renk farkını büyüt <b id="ampv">1×, gerçek</b></span><input id="amp" type="range" min="1" max="5" step="0.5" value="1"></label>
+      </div>
       <div id="stage">
         <div id="cells"></div>
         <canvas id="gl" aria-hidden="true"></canvas>
@@ -42,7 +47,6 @@
       <div class="bar tools">
         <label class="sel" id="cmpwrap"><span>Bölerek karşılaştır</span><select id="cmp"></select></label>
         <label class="sel"><span>Kanal</span><select id="chan"><option value="0">Renkli</option><option value="1">Mono</option><option value="2">Yalnız kırmızı</option><option value="3">Yalnız yeşil</option><option value="4">Yalnız mavi</option></select></label>
-        <button id="false" aria-pressed="false">False color (nit)</button>
         <label class="sel wide"><span>Gölge yükselt <b id="gainv">0 durak</b></span><input id="gain" type="range" min="0" max="8" step="1" value="0"></label>
         <label class="sel wide"><span>Oda ışığı <b id="luxv">0 lüks</b></span><input id="lux" type="range" min="0" max="100" step="5" value="0"></label>
         <label class="sel"><span>Yakınlaştır</span><select id="zoom"><option value="1">Sığdır</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
@@ -56,11 +60,17 @@
     <figure><figcaption>CIE 1931 <small>monitörden çıkan renk</small></figcaption><canvas id="cie"></canvas></figure>
     <figure class="probe"><figcaption>Piksel ölçer <small>görüntüye dokunun veya tıklayın</small></figcaption>
       <p id="psig"></p>
-      <table><thead><tr><th>Monitör</th><th>Işık, nit</th><th>Kusursuz 2.4’e fark</th></tr></thead><tbody id="ptab"></tbody></table>
+      <table><thead><tr><th>Monitör</th><th>Işık, nit</th><th>Renk, xy</th><th>ΔE</th></tr></thead><tbody id="ptab"></tbody></table>
     </figure>
   </section>
     </div>
     <aside id="panel"></aside>
+  </section>
+
+  <section id="shift">
+    <h2>Görüntünüzdeki renkler nereye kayıyor</h2>
+    <p class="lead" id="shiftlead"></p>
+    <div class="scroll"><table id="stab"></table></div>
   </section>
 
   <section id="about"></section>
@@ -68,12 +78,14 @@
   <section class="limits">
     <h2>Bu simülasyonun sınırları</h2>
     <div class="cols">
-      <p><b>Ekranınız tavanı belirler.</b> Hiçbir oynatıcı, sizin ekranınızın gösteremediği siyahı veya parlaklığı ekleyemez. 1.000:1 bir dizüstünde dört monitörün siyahı aynı görünür. Fark; false color, gölge yükseltme ve piksel ölçerde sayı olarak okunur.</p>
+      <p><b>Ekranınız tavanı belirler.</b> Hiçbir oynatıcı, sizin ekranınızın gösteremediği siyahı veya parlaklığı ekleyemez. 1.000:1 bir dizüstünde dört monitörün siyahı aynı görünür. Fark ışık haritası, gölge yükseltme ve piksel ölçerde sayı olarak okunur.</p>
+      <p><b>Kendi rengi, kalibrasyonsuz hâlidir.</b> “Panelin kendi rengi” kipi, Rec.709 sinyali monitörün Native ayarında çalışınca çıkan rengi gösterir. Monitör Rec.709’a ayarlandığında bu fark kaybolur; referans monitörün işi zaten budur.</p>
+      <p><b>Renkler ekranınızın alanıyla sınırlı.</b> sRGB bir ekran, panellerin Rec.709 dışına taşan doygunluğunu gösteremez. P3 ekranda fark daha belirgindir; ΔE değerleri her ekranda doğrudur.</p>
       <p><b>Tarayıcı 8 bit verir.</b> Dört monitör de 10 bit çalışır. Oynatıcı bantlaşmayı azaltmak için çıkışa titreme (dither) ekler ama 10 bit kaynağın tüm basamaklarını göstermez.</p>
       <p><b>Simüle edilmeyenler:</b> görüş açısı, tepki süresi, panel homojenliği, metamerizm, Sony’nin CRT eğrisi, FSI’nin Highlights ABL kipi ve HDR modları. Bunlar için kullanılabilir ölçüm yayımlanmamış ya da kendi ekranınızın davranışı baskın.</p>
       <p><b>Açılan biçimler:</b> H.264, HEVC (tarayıcıya bağlı), VP9, AV1 ve fotoğraflar. ProRes ile DNxHR tarayıcıda açılmaz; önce H.264 veya AV1’e çevirin. Dosyalar cihazınızdan çıkmaz.</p>
       <p><b>Son karar için kullanmayın.</b> Kalibre bir referans monitörün yerini tutmaz. Üreticilerle bağlantısı yoktur; ürün adları yalnızca tanımlama amaçlıdır.</p>
-      <p><b>Kısayollar:</b> boşluk oynat, sol/sağ ok kare atla, J ve L 5 saniye geri/ileri, F tam ekran, 1–4 monitörler, 5 dörtlü görünüm.</p>
+      <p><b>Kısayollar:</b> boşluk oynat, sol/sağ ok kare atla, J ve L 5 saniye geri/ileri, F tam ekran, 1–4 monitörler, 5 dörtlü görünüm, N panelin kendi rengi ile kalibre arasında geçiş.</p>
     </div>
   </section>
 </main>

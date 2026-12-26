@@ -13,6 +13,9 @@
     cg27s:  ['EIZO CG2700S kılavuzu', 'https://www.eizoglobal.com/support/db/files/manuals/03V60020C1/UM-CG2700S-en-US-03V60020C1.pdf'],
     cg27:   ['EIZO CG2700X veri sayfası', 'https://www.eizo.eu/fileadmin/datasheet/CG2700X_en-EN.pdf'],
     cg27man: ['EIZO CG2700X kılavuzu', 'https://www.eizoglobal.com/support/db/files/manuals/03V60124B1/UM-CG2700X-en-US-03V60124B1.pdf'],
+    edid:   ['CG2700X EDID kaydı', 'https://github.com/linuxhw/EDID/blob/master/Digital/Eizo/ENC3292/97420A193720'],
+    edidqd: ['ASUS PG32UCDM EDID kaydı', 'https://github.com/linuxhw/EDID/blob/master/Digital/ASUS/AUS32F2/336F48020011'],
+    fsimat: ['FSI ölçüm kılavuzu', 'https://flandersscientific.com/uploads/media/FSIColorMatrixInstructions.pdf'],
     prad:   ['PRAD testi', 'https://cdn.eizo.de/fileadmin/Media_Content/Awards/international-en/ColorEdge/CG2700X/PRAD_Review_CG2700X_EN.pdf'],
     guide:  ['Guide Gestion des Couleurs', 'https://www.guide-gestion-des-couleurs.com/test-ecran-eizo-cg2700x.html'],
     dcw:    ['Digital Camera World', 'https://www.digitalcameraworld.com/reviews/eizo-coloredge-cg2700x'],
@@ -30,6 +33,8 @@
       black: { type: 'fixed', nits: 0.001, cr: 1e6, guess: true },
       abl: { win: 10, peak: 4000, full: 1000 },
       reflect: 0.011, def: DEF,
+      native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
+        text: 'Sony kılavuzunda bu kipin adı Native: birimin kendi üç ana rengi, verebildiği en geniş alan. Koordinatları yayımlanmadığı için burada DCI-P3 kabul edildi. Bu kabulle kırmızı, sarı ve yeşil daha canlı çıkar; mavi neredeyse değişmez, ten hafifçe kırmızıya döner.' },
       gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'D50', 'D60', 'D93', 'DCI'],
       lead: 'SDR’de tepe parlaklığının kırkta biriyle çalışır. 100 nit beyaz, tam ekranda bile 1.000 nit veren bir panel için sınırdan çok uzaktır; görüntü ne kadar parlak olursa olsun parlaklık düşmez.',
       points: [
@@ -38,6 +43,8 @@
         ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir.']
       ],
       spec: [
+        ['Native kip', 'Var: birimin kendi üç ana rengi', 'r', 'sonyman'],
+        ['Native renk noktaları (xy)', 'K 0,680 0,320; Y 0,265 0,690; M 0,150 0,060 (DCI-P3 kabulü, yayımlanmamış)', 'v', 'sony'],
         ['Panel', 'α-Si TFT aktif matris LCD; çift katmanlı, yansıma önleyici', 'r', 'sony'],
         ['Görüntü alanı', '30,5 inç, 685,7 × 361,6 mm', 'r', 'sonypdf'],
         ['Çözünürlük', '4096 × 2160, 17:9', 'r', 'sonypdf'],
@@ -57,6 +64,8 @@
       px: [4096, 2160], mm: [685.7, 361.6], maxNits: 1000,
       black: { type: 'fixed', nits: 0.001, cr: 1e6 }, abl: null,
       reflect: 0.011, def: DEF,
+      native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
+        text: 'EIZO, Native’i seçilebilir renk alanları arasında sayıyor ama koordinat vermiyor. DCI-P3 kapsaması %100 yazdığı için P3 noktaları kabul edildi. HX3110 ile aynı görünmesinin nedeni bu: iki paneli ayıracak yayımlanmış veri yok.' },
       gamuts: ['709', 'ebu', 'smptec', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
       lead: 'EIZO, bu panelde bölgesel karartma ve parlaklık sınırlayıcı (ABL) olmadığını söylüyor. Rec.709 işinde bunun karşılığı şu: karanlık karede parlak bir nokta, çevresindeki siyahı kaldırmaz.',
       points: [
@@ -65,6 +74,8 @@
         ['Kadraj', 'HX3110 ile aynı ölçüde 17:9 panel. İki monitörün SDR simülasyonu bu yüzden pratikte aynı görünür.']
       ],
       spec: [
+        ['Native kip', 'Var (seçilebilir renk alanı)', 'r', 'cg1pdf'],
+        ['Native renk noktaları (xy)', 'K 0,680 0,320; Y 0,265 0,690; M 0,150 0,060 (DCI-P3 kabulü, yayımlanmamış)', 'v', 'cg1pdf'],
         ['Panel', 'IPS, geniş gamut LED arka ışık', 'r', 'cg1pdf'],
         ['Görüntü alanı', '30,5 inç, 685,7 × 361,6 mm', 'r', 'cg1'],
         ['Çözünürlük', '4096 × 2160, 17:9', 'r', 'cg1'],
@@ -85,6 +96,8 @@
       black: { type: 'ratio', cr: 1350 }, abl: null,
       reflect: 0.011, def: Object.assign({ due: 'uni' }, DEF),
       due: [{ id: 'uni', name: 'Homojenlik öncelikli', cr: 1350 }, { id: 'bri', name: 'Kapalı', cr: 1500 }],
+      native: { xy: [[0.6894, 0.3085], [0.2080, 0.7333], [0.1503, 0.0449]],
+        text: 'Dörtlünün Rec.709’dan en çok ayrılan paneli. Yeşili ve camgöbeğini en ileri taşıyan bu: saf yeşilde fark ΔE 9,5. Ten renkleri belirgin biçimde kırmızıya kayar, çimen ve yapraklar olduğundan canlı çıkar.' },
       gamuts: ['709', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.35', '2.4', '2.6', 'srgb', '1886'], whites: ['D65', 'D50', 'D93'],
       lead: 'Dört monitör içinde Rec.709’da gözle ayrılan tek model. Renkler aynıdır; fark siyahta. Tek katmanlı IPS panelin siyahı 100 nit’te yaklaşık 0,07 nit’tir ve en koyu tonların altına gri bir taban koyar.',
       points: [
@@ -93,6 +106,8 @@
         ['EOTF', 'Siyah tabanı yüksek olduğu için saf 2.4 ile BT.1886 bu monitörde belirgin ayrışır. BT.1886 seçince gölge detayı açılır; diğer üçünde fark görülmez.']
       ],
       spec: [
+        ['Native kip', 'Var: LCD panelin özgün renk alanı', 'r', 'cg27man'],
+        ['Native renk noktaları (xy)', 'K 0,689 0,309; Y 0,208 0,733; M 0,150 0,045 (monitörün EDID verisi)', 'r', 'edid'],
         ['Panel', 'IPS, geniş gamut', 'r', 'cg27'],
         ['Görüntü alanı', '27 inç, 596,2 × 335,3 mm', 'r', 'cg27man'],
         ['Çözünürlük', '3840 × 2160, 16:9', 'r', 'cg27'],
@@ -114,6 +129,8 @@
       black: { type: 'fixed', nits: 0.00067, cr: 1.5e6 },
       abl: { win: 18, peak: 1000, full: 250 },
       reflect: 0.011, def: DEF,
+      native: { xy: [[0.6835, 0.3046], [0.2441, 0.7089], [0.1435, 0.0556]],
+        text: 'QD-OLED’de saf kırmızı dört monitör içinde referansa en yakın olanıdır. En büyük kayma camgöbeği, yeşil ve gökyüzündedir: açık maviler camgöbeğine, ten kırmızıya döner.' },
       gamuts: ['709', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
       lead: 'Grubun yayımlanmış en düşük siyahına sahip: 0,00067 nit. OLED’de her piksel kendi ışığını kıstığı için siyah, parlaklık ayarından etkilenmez.',
       points: [
@@ -122,6 +139,8 @@
         ['Oda ışığı', 'Yayımlanmış yansıma oranı %1,1. 10 lüks ortamda bile camdan dönen ışık, panelin kendi siyahının yaklaşık 50 katıdır.']
       ],
       spec: [
+        ['Native kip', 'Var (panel native gamut)', 'r', 'fsimat'],
+        ['Native renk noktaları (xy)', 'K 0,684 0,305; Y 0,244 0,709; M 0,144 0,056 (aynı boyda QD-OLED kullanan ASUS ve Gigabyte modellerinin EDID verisi)', 'v', 'edidqd'],
         ['Panel', 'QD-OLED', 'r', 'fsi'],
         ['Görüntü alanı', '31,5 inç, 697 × 392 mm (köşegenden hesap)', 'h', 'fsi'],
         ['Çözünürlük', '3840 × 2160, 16:9', 'r', 'fsi'],
@@ -139,7 +158,7 @@
   ];
 
   const NAMES = {
-    gamut: { '709': 'BT.709', ebu: 'EBU', smptec: 'SMPTE-C', p3: 'DCI-P3', '2020': 'BT.2020', adobe: 'Adobe RGB' },
+    gamut: { '709': 'BT.709', ebu: 'EBU', smptec: 'SMPTE-C', p3: 'DCI-P3', '2020': 'BT.2020', adobe: 'Adobe RGB', native: 'Native (panelin kendisi)' },
     eotf: { '2.2': 'Gamma 2.2', '2.35': 'EBU (2.35)', '2.4': 'Gamma 2.4', '2.6': 'Gamma 2.6', srgb: 'sRGB', '1886': 'BT.1886 (kalibrasyon hedefi)' },
     white: { D65: 'D65', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
     kind: { r: 'Üretici', o: 'Ölçüm', h: 'Hesap', v: 'Varsayım' }

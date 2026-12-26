@@ -47,7 +47,7 @@
   }
 
   const LOCUS = [[.1741, .005], [.1714, .0051], [.1644, .0109], [.144, .0297], [.1241, .0578], [.0913, .1327], [.0454, .295], [.0082, .5384], [.0139, .7502], [.0743, .8338], [.1547, .8059], [.2296, .7543], [.3016, .6923], [.3731, .6245], [.4441, .5547], [.5125, .4866], [.5752, .4242], [.627, .3725], [.6658, .334], [.6915, .3083], [.714, .2859], [.7347, .2653]];
-  function cie(cv, px, w, h, p, gamut) {
+  function cie(cv, px, w, h, p, tris) {
     const [c, W, H] = prep(cv), s = Math.min((W - 30) / .76, (H - 24) / .87), ox = (W - .76 * s) / 2, X = x => ox + x * s, Y = y => H - 14 - y * s;
     const poly = (a, st, d) => { c.strokeStyle = st; c.setLineDash(d || []); c.beginPath(); a.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](X(q[0]), Y(q[1]))); c.closePath(); c.stroke(); c.setLineDash([]); };
     poly(LOCUS, 'rgba(255,255,255,.3)');
@@ -56,7 +56,7 @@
       const q = M.light(p, [r / 255, g / 255, b / 255]).xy; c.fillStyle = `rgba(${90 + r * .65},${90 + g * .65},${90 + b * .65},.35)`; c.fillRect(X(q[0]) - .75, Y(q[1]) - .75, 1.5, 1.5);
     }
     poly(M.PRIMARIES['709'], 'rgba(255,255,255,.9)'); txt(c, 'Rec.709', X(.30) + 8, Y(.60) - 8);
-    if (gamut !== '709') { poly(M.PRIMARIES[gamut], INK, [5, 4]); }
+    tris.forEach(t => poly(t, INK, [5, 4]));
     c.strokeStyle = '#fff'; c.beginPath(); c.arc(X(.3127), Y(.329), 4, 0, 7); c.stroke(); txt(c, 'D65', X(.3127) + 9, Y(.329) + 9);
   }
   MP.scopes = { waveform, vectorscope, cie };

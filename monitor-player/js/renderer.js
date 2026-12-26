@@ -12,8 +12,8 @@ uniform vec2 R;             // sinyal aralığı: çarpan, ofset
 uniform int chan, kind, he, view;
 uniform vec4 E;             // g, a, b, -
 uniform vec2 W;             // Lw, Lb
-uniform mat3 H; uniform vec3 Y;
-uniform float refl, abl, scale, hb, hg, dith;
+uniform mat3 H, X, Hr, Xr; uniform vec3 Y, wn;
+uniform float refl, abl, scale, hb, hg, dith, amp;
 vec3 sig(){
   vec2 q=(p-I.xy)/I.zw;
   if(view!=2 && (q.x<0.||q.y<0.||q.x>1.||q.y>1.)) return vec3(0.);
@@ -31,6 +31,25 @@ vec3 zone(float n){
   if(n<35.) return vec3(.55,.55,.55);  if(n<60.) return vec3(.78,.78,.78);
   if(n<90.) return vec3(.95,.85,.25);  return vec3(.90,.22,.15);
 }
+// CIEDE2000 (model.js/dE2000 ile aynı)
+const float D=.017453292519943295;
+vec3 lab(vec3 x){ x/=wn; vec3 f=mix((x*(24389./27.)+16.)/116.,pow(max(x,1e-9),vec3(1./3.)),step(vec3(216./24389.),x)); return vec3(116.*f.y-16.,500.*(f.x-f.y),200.*(f.y-f.z)); }
+float hue(float b,float a){ return a==0.&&b==0.?0.:mod(atan(b,a)/D+360.,360.); }
+float p7(float c){ float q=c*c*c; return q*q*c; }
+float de(vec3 A,vec3 B){
+  float c7=p7((length(A.yz)+length(B.yz))*.5),G=.5*(1.-sqrt(c7/(c7+6103515625.))),a1=A.y*(1.+G),a2=B.y*(1.+G);
+  float c1=length(vec2(a1,A.z)),c2=length(vec2(a2,B.z)),h1=hue(A.z,a1),h2=hue(B.z,a2),cc=c1*c2,dh=cc==0.?0.:h2-h1;
+  if(dh>180.)dh-=360.; else if(dh<-180.)dh+=360.;
+  float dH=2.*sqrt(cc)*sin(dh*.5*D),L=(A.x+B.x)*.5,C=(c1+c2)*.5,h=h1+h2;
+  if(cc!=0.) h=abs(h1-h2)<=180.?h*.5:h<360.?(h+360.)*.5:(h-360.)*.5;
+  float t=1.-.17*cos((h-30.)*D)+.24*cos(2.*h*D)+.32*cos((3.*h+6.)*D)-.2*cos((4.*h-63.)*D),l=(L-50.)*(L-50.),C7=p7(C),e=(h-275.)/25.;
+  float RT=-sin(60.*exp(-e*e)*D)*2.*sqrt(C7/(C7+6103515625.)),x=(B.x-A.x)/(1.+.015*l/sqrt(20.+l)),y=(c2-c1)/(1.+.045*C),z=dH/(1.+.015*C*t);
+  return sqrt(max(0.,x*x+y*y+z*z+RT*y*z));
+}
+vec3 heat(float d){
+  if(d<1.) return vec3(.11); if(d<2.) return vec3(.29,.17,.09); if(d<4.) return vec3(.54,.27,.07);
+  if(d<6.) return vec3(.82,.42,.06); if(d<9.) return vec3(1.,.68,.24); return vec3(1.,.93,.75);
+}
 void main(){
   vec3 v=sig();
   if(view==2){ o=vec4(v,1.); return; }
@@ -39,7 +58,10 @@ void main(){
   else { vec3 f=kind==2?sdec(v):pow(v,vec3(E.x)); L=(W.x-W.y)*f+W.y; }
   L*=abl;
   if(view==1){ o=vec4(zone(dot(Y,L)+refl),1.); return; }
-  vec3 x=clamp(((H*L+refl)*scale-hb)/(1.-hb),0.,1.);
+  if(view==3){ o=vec4(heat(de(lab(Xr*pow(v,vec3(2.4))),lab(X*L/W.x))),1.); return; }
+  vec3 x=(H*L+refl)*scale;
+  if(amp!=1.){ vec3 r=Hr*pow(v,vec3(2.4))*W.x*scale; x=r+amp*(x-r); }
+  x=clamp((x-hb)/(1.-hb),0.,1.);
   x=he==0?senc(x):pow(x,vec3(hg));
   float n=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))-.5;
   o=vec4(x+dith*n/255.*step(.0008,x),1.);
@@ -85,6 +107,8 @@ void main(){
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.enable(gl.SCISSOR_TEST);
+      const w = MP.model.WHITES.D65; gl.uniform3f(this.u.wn, w[0] / w[1], 1, (1 - w[0] - w[1]) / w[1]);
+      gl.uniformMatrix3fv(this.u.Xr, true, MP.model.rgbToXYZ('709', 'D65').flat());
       this.fbo = {}; this.size = [16, 9]; this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     }
     upload(src, w, h) {
@@ -150,6 +174,7 @@ void main(){
       const gl = this.gl, u = this.u;
       gl.uniform1i(u.kind, s.e.kind); gl.uniform4f(u.E, s.e.g, s.e.a, s.e.b, 0); gl.uniform2f(u.W, s.Lw, s.Lb);
       gl.uniformMatrix3fv(u.H, true, s.H.flat()); gl.uniform3fv(u.Y, s.Y);
+      gl.uniformMatrix3fv(u.X, true, s.X.flat()); gl.uniformMatrix3fv(u.Hr, true, s.Hr.flat()); gl.uniform1f(u.amp, s.amp);
       gl.uniform1f(u.refl, s.refl); gl.uniform1f(u.abl, s.abl); gl.uniform1f(u.scale, s.scale); gl.uniform1f(u.hb, s.hb);
       gl.uniform1i(u.he, s.hostEotf === 'srgb' ? 0 : 1); gl.uniform1f(u.hg, 1 / (parseFloat(s.hostEotf) || 2.2));
     }
