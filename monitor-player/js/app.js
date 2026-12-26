@@ -54,6 +54,7 @@
 
   // ---------- kaynak ----------
   const video = document.createElement('video'); video.playsInline = true; video.loop = true; video.volume = .8; video.preload = 'auto';
+  video.id = 'vid'; video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true'); video.tabIndex = -1; document.body.append(video);   // iOS, belgeye eklenmemiş videonun karelerini güncellemeyebilir
   const pc = document.createElement('canvas'); [pc.width, pc.height] = PAT_SIZE; const pctx = pc.getContext('2d', { willReadFrequently: false });
   let src = { kind: 'pat' }, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches, clock = 3.4, last = 0, blobUrl = '', fpsAuto = 24, newFrame = false, mt = -1;
   let size = PAT_SIZE;
@@ -67,27 +68,58 @@
     if (src.p.anim) src.p.anim(pctx, clock); else { pctx.globalCompositeOperation = 'source-over'; pctx.globalAlpha = 1; src.p.draw(pctx); }
     if (R) R.upload(pc, pc.width, pc.height); dirty = scopeDirty = true;
   }
+  let job = 0;                                              // son seçilen dosya; eskisinden geç gelen olaylar yok sayılır
   function openFile(f) {
     if (!f) return;
-    if (blobUrl) URL.revokeObjectURL(blobUrl); blobUrl = URL.createObjectURL(f); say('');
-    let o = $('src').querySelector('[value=file]'); if (!o) { o = new Option('', 'file'); $('src').prepend(o); } o.textContent = f.name;
-    const bad = () => { say('“' + f.name + '” bu tarayıcıda açılamadı. ProRes, DNxHR ve bazı HEVC dosyaları desteklenmez; H.264 veya AV1 kopya deneyin.', true); pattern(S.pat); };
-    if (/^image\//.test(f.type)) {
-      const im = new Image(); im.onerror = bad;
-      im.onload = () => {
-        let s = im, w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, (R ? R.max : 4096) / Math.max(w, h));
-        if (k < 1) { s = document.createElement('canvas'); w = s.width = Math.floor(w * k); h = s.height = Math.floor(h * k); s.getContext('2d').drawImage(im, 0, 0, w, h); }
-        video.pause(); src = { kind: 'img', el: s }; size = [w, h]; if (R) R.upload(s, w, h); $('src').value = 'file'; ui(); touch();
-      };
-      im.src = blobUrl; return;
-    }
-    video.onerror = bad; mt = -1; fpsAuto = 24; seen.length = 0;
-    video.onloadeddata = () => {
-      if (!video.videoWidth) return bad();
-      src = { kind: 'vid' }; size = [video.videoWidth, video.videoHeight]; newFrame = true; $('src').value = 'file';
-      video.playbackRate = +$('rate').value; video.play().catch(() => {}); ui(); touch(); setTimeout(tagCheck, 400);
+    const id = ++job, live = () => id === job, n = '“' + f.name + '”', img = /^image\//.test(f.type);
+    const fail = why => { if (!live()) return; $('tap').hidden = true; say(`${n} bu tarayıcıda açılamadı (${f.type || 'türü belirsiz'}, ${why}). ${img ? 'JPEG veya PNG kopya deneyin.' : 'ProRes, DNxHR ve bazı HEVC dosyaları desteklenmez; H.264 (MP4) kopya deneyin.'}`, true); pattern(S.pat); };
+    $('tap').hidden = true;
+    if (!f.size) return say(n + ' boş geldi. Dosya iCloud veya Google Fotoğraflar’da duruyorsa önce cihaza indirin, sonra yeniden seçin.', true);
+    say(n + ' açılıyor…', true);
+    const named = () => { let o = $('src').querySelector('[value=file]'); if (!o) { o = new Option('', 'file'); $('src').prepend(o); } o.textContent = f.name; $('src').value = 'file'; $('tap').hidden = true; say(''); };
+    if (img) openImage(f, live, named, fail);
+    else openVideo(f, live, named, why => /^video\//.test(f.type) ? fail(why) : openImage(f, live, named, () => fail(why)));   // türü yazmayan dosya fotoğraf da olabilir
+  }
+  const setUrl = f => { if (blobUrl) URL.revokeObjectURL(blobUrl); return blobUrl = URL.createObjectURL(f); };
+  function openImage(f, live, named, fail) {
+    const im = new Image(), url = URL.createObjectURL(f); im.onerror = () => { URL.revokeObjectURL(url); if (live()) fail('görsel çözülemedi'); };
+    im.onload = () => {
+      URL.revokeObjectURL(url); if (!live()) return;
+      let s = im, w = im.naturalWidth, h = im.naturalHeight; const k = Math.min(1, (R ? R.max : 4096) / Math.max(w, h));
+      if (k < 1) { s = document.createElement('canvas'); w = s.width = Math.floor(w * k); h = s.height = Math.floor(h * k); s.getContext('2d').drawImage(im, 0, 0, w, h); }
+      video.pause(); src = { kind: 'img', el: s }; size = [w, h]; if (R) R.upload(s, w, h); named(); ui(); touch();
     };
-    video.src = blobUrl;
+    im.src = url;
+  }
+  /* Telefonlar (özellikle iOS) ilk kareyi ancak play() çağrılınca yükler; bu yüzden beklemeden başlatılır.
+     Sesli başlatma reddedilirse sessiz, o da reddedilirse (Düşük Güç Modu) kullanıcının dokunuşuyla başlar. */
+  function openVideo(f, live, named, fail) {
+    const ways = [f, f.slice(0, f.size, 'video/mp4')]; let n = -1, done = false, timer = 0;    // 2. yol: bazı iOS sürümleri blob'u yalnız <source> ile açıyor
+    const ready = () => {
+      if (done || !live() || video.readyState < 2) return; if (!video.videoWidth) return next('görüntü yok');
+      done = true; clearTimeout(timer); src = { kind: 'vid' }; size = [video.videoWidth, video.videoHeight]; newFrame = true;
+      video.playbackRate = +$('rate').value; named(); ui(); touch(); setTimeout(tagCheck, 400);
+    };
+    const start = async tapped => {
+      const me = n, ours = () => live() && !done && me === n;
+      for (const quiet of [false, true]) {
+        video.muted = quiet;
+        try { await video.play(); if (ours()) ready(); return; } catch (e) { if (!ours() || e.name !== 'NotAllowedError') return; }
+      }
+      if (!tapped) { say(''); $('tap').hidden = false; $('tap').onclick = () => { $('tap').hidden = true; say('Video başlatılıyor…', true); start(true); }; }
+      else say('Telefon videoyu başlatmaya izin vermedi. Düşük Güç Modu’nu kapatıp yeniden deneyin.', true);
+    };
+    function next(why) {
+      if (done || !live()) return; clearTimeout(timer); if (++n >= ways.length) return fail(why);
+      const url = setUrl(ways[n]), me = n; video.removeAttribute('src'); video.textContent = '';
+      if (n) { const s = document.createElement('source'); s.type = 'video/mp4'; s.src = url; s.onerror = () => { if (me === n) next(why); }; video.append(s); } else video.src = url;
+      video.load(); start();
+      timer = setTimeout(() => { if (!done && me === n && video.readyState < 1 && $('tap').hidden) next('dosya yüklenmedi'); }, n ? 25000 : 8000);
+    }
+    mt = -1; fpsAuto = 24; seen.length = 0;
+    video.onerror = () => { if (live() && video.getAttribute('src')) next('hata ' + (video.error ? video.error.code : '?')); };
+    video.onloadeddata = video.oncanplay = video.ontimeupdate = ready;
+    next();
   }
   function tagCheck() {                                     // Rec.709 dışı etiket varsa söyle
     if (!window.VideoFrame || src.kind !== 'vid') return;
@@ -98,8 +130,9 @@
     } catch (e) { /* kare henüz yok */ }
   }
   const seen = [], STD = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+  let vfT = 0, vfC = -1;
   function onFrame(now, meta) {
-    newFrame = true;
+    newFrame = true; vfT = performance.now();
     const d = meta.mediaTime - mt; mt = meta.mediaTime;
     if (d > .005 && d < .1) { seen.push(d); if (seen.length > 48) seen.shift(); if (seen.length > 7) { const s = [...seen].sort((a, b) => a - b), avg = s.slice(2, -2).reduce((a, b) => a + b, 0) / (s.length - 4); fpsAuto = STD.reduce((a, b) => Math.abs(b - 1 / avg) < Math.abs(a - 1 / avg) ? b : a); } }
     video.requestVideoFrameCallback(onFrame);
@@ -399,7 +432,12 @@
   }
 
   $('src').innerHTML = PATTERNS.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
-  $('open').onclick = () => $('file').click(); $('file').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+  for (const id of ['file', 'gal']) {
+    $(id).onclick = e => { e.target.value = ''; };                  // aynı dosya yeniden seçilebilsin
+    $(id).onchange = e => { const f = e.target.files[0]; if (f) openFile(f); else say('Telefon dosyayı sayfaya vermedi. Yeniden seçin.', true); };
+  }
+  const muteText = () => { $('mute').textContent = video.muted ? 'Sesi aç' : 'Sesi kapat'; };
+  $('mute').onclick = () => { video.muted = !video.muted; if (!video.muted && video.paused) video.play().catch(() => {}); }; video.addEventListener('volumechange', muteText); muteText();
   $('src').onchange = e => { if (e.target.value === 'file') { if (src.last) { src = src.last; size = src.sz; if (src.kind === 'img' && R) R.upload(src.el, ...size); newFrame = true; ui(); touch(); } } else { const keep = src.kind !== 'pat' ? Object.assign(src, { sz: size }) : src.last; pattern(e.target.value); src.last = keep; } };
   $('play').onclick = togglePlay; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
   $('seek').oninput = e => { if (video.duration) video.currentTime = e.target.value / 1000 * video.duration; };
@@ -449,13 +487,14 @@
   function grab() {
     if (busy || !R) return; newFrame = false; const done = () => { dirty = scopeDirty = true; };
     if (!raw) { R.upload(video, ...size); return done(); }
-    busy = true; const me = video.src;
-    planes(R, video).then(ok => { if (src.kind !== 'vid' || video.src !== me) return; if (!ok) { R.upload(video, ...size); } done(); }).catch(() => { if (src.kind === 'vid' && video.src === me) { R.upload(video, ...size); done(); } }).finally(() => { busy = false; });
+    busy = true; const me = job, late = new Promise((ok, no) => setTimeout(() => no(new Error('süre')), 1500));   // copyTo takılırsa doğrudan yüklemeye dön
+    Promise.race([planes(R, video), late]).then(ok => { if (src.kind !== 'vid' || job !== me) return; if (!ok) { R.upload(video, ...size); } done(); }).catch(() => { raw = false; if (src.kind === 'vid' && job === me) { R.upload(video, ...size); done(); } }).finally(() => { busy = false; });
   }
   let scopeT = 0, animT = 0;
   function loop(now) {
     const dt = Math.min(.1, (now - last) / 1000); last = now;
     if (src.kind === 'pat' && src.p.anim && playing && !document.hidden) { clock += dt; if (now - animT > 40) { animT = now; drawPattern(); } }
+    if (src.kind === 'vid' && rvfc && now - vfT > 400 && video.currentTime !== vfC) { vfC = video.currentTime; newFrame = true; }   // kare bildirimi gelmiyorsa zamana bak
     if (src.kind === 'vid' && (newFrame || (!rvfc && !video.paused)) && video.readyState >= 2) grab();
     if (dirty) { dirty = false; render(); }
     if (scopeDirty && now - scopeT > 140) { scopeT = now; scopeDirty = false; measure(); }

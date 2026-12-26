@@ -27,11 +27,13 @@
         <canvas id="gl" aria-hidden="true"></canvas>
         <div id="over"></div>
         <div id="wipe" role="slider" tabindex="0" aria-label="Karşılaştırma çizgisi" aria-valuemin="0" aria-valuemax="100" hidden></div>
+        <button id="tap" class="solid" hidden>Videoyu başlat</button>
         <p id="msg" role="status" hidden></p>
       </div>
       <p id="badge" role="status" hidden></p>
       <div class="bar" id="transport">
-        <button id="open" class="solid">Dosya aç</button><input id="file" type="file" accept="video/*,image/*,.mkv,.mov,.mp4,.webm" hidden>
+        <span class="pick solid gal"><span>Galeriden seç</span><input id="gal" type="file" accept="video/*,image/*" aria-label="Galeriden video veya fotoğraf seç"></span>
+        <span class="pick solid"><span class="gal">Dosyalardan seç</span><span class="desk">Dosya aç</span><input id="file" type="file" aria-label="Dosyalardan video veya fotoğraf seç"></span>
         <label class="sel"><span>Kaynak</span><select id="src"></select></label>
         <button id="prev" class="ico" aria-label="Bir kare geri"><svg viewBox="0 0 24 24"><path d="M17 5v14L8 12zM5 5h2v14H5z"/></svg></button>
         <button id="play" class="ico" aria-label="Oynat veya duraklat"><svg viewBox="0 0 24 24"><path id="playicon" d="M7 4l13 8-13 8z"/></svg></button>
@@ -42,6 +44,7 @@
         <label class="sel vid"><span>Hız</span><select id="rate"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
         <label class="sel vid"><span>Kare hızı</span><select id="fps"><option value="0">Otomatik</option><option>23.976</option><option>24</option><option>25</option><option>29.97</option><option>30</option><option>50</option><option>59.94</option><option>60</option></select></label>
         <button id="loop" class="vid" aria-pressed="true">Döngü</button>
+        <button id="mute" class="vid">Sesi aç</button>
         <label class="sel vol vid"><span>Ses</span><input id="vol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
         <button id="full">Tam ekran</button>
       </div>

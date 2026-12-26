@@ -1,8 +1,9 @@
 // node --test monitor-player/test/browser.test.js   (playwright + chromium + ffmpeg gerekir)
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path'), fs = require('node:fs'), os = require('node:os');
-const { execFileSync } = require('node:child_process'), { chromium } = require('playwright');
+const { execFileSync } = require('node:child_process'), { chromium, devices } = require('playwright');
 const URL_ = 'file://' + path.resolve(__dirname, '../index.html');
-let br, pg; const errs = [];
+let br, pg, clip; const errs = [];
+const phoneClip = () => { if (!clip) { clip = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mp-')), 'IMG_0001.webm'); execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x1428c8:s=360x640:r=30:d=3,format=gbrp,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', clip]); } return clip; };
 test.before(async () => {
   br = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   pg = await br.newPage({ viewport: { width: 1440, height: 900 } });
@@ -86,9 +87,34 @@ test('video dosyası açılır, oynar, kare hızı bulunur, piksel doğru okunur
   await pg.click('#next'); await pg.waitForTimeout(400); const t1 = await pg.evaluate(() => MP.app.video.currentTime); assert.ok(t1 > t0 - .001 && t1 - t0 < .085, `${t0} → ${t1}`);
 });
 
+// Telefon davranışının taklidi. ios: kareler play() olmadan gelmez; kaynak: blob yalnız <source> ile açılır; güç: dokunmadan play() reddedilir.
+const PHONE = mode => {
+  let tapped = false; addEventListener('click', e => { if (e.isTrusted && e.target.id === 'tap') tapped = true; }, true);
+  const P = HTMLMediaElement.prototype, play = P.play, ok = new WeakSet(), held = new WeakMap(), HOLD = ['loadeddata', 'canplay', 'canplaythrough', 'timeupdate'];
+  const dead = v => mode === 'kaynak' && v.id === 'vid' && v.getAttribute('src');
+  P.play = function () {
+    if (dead(this)) return new Promise(() => {});
+    if (mode === 'güç' && this.id === 'vid' && !tapped) return Promise.reject(new DOMException('izin yok', 'NotAllowedError'));
+    ok.add(this); const h = held.get(this) || []; held.delete(this); setTimeout(() => h.forEach(t => this.dispatchEvent(new Event(t))), 0); return play.call(this);
+  };
+  const rs = Object.getOwnPropertyDescriptor(P, 'readyState').get; Object.defineProperty(P, 'readyState', { get() { return dead(this) ? 0 : ok.has(this) ? rs.call(this) : Math.min(1, rs.call(this)); } });
+  const mk = document.createElement.bind(document);
+  document.createElement = (n, o) => { const e = mk(n, o); if (n === 'video') for (const t of HOLD) e.addEventListener(t, v => { if (!ok.has(e) || dead(e)) { v.stopImmediatePropagation(); held.set(e, [...(held.get(e) || []), t]); } }, true); return e; };
+};
+for (const [mode, sel] of [['ios', '#gal'], ['ios', '#file'], ['kaynak', '#gal'], ['güç', '#gal']]) test(`telefon (${mode}): ${sel} dokunuşu seçiciyi açar, video ekrana gelir`, async () => {
+  const c = await br.newContext({ ...devices['Pixel 7'] }), q = await c.newPage(), bad = []; q.on('pageerror', e => bad.push(String(e)));
+  await q.addInitScript(PHONE, mode); await q.goto(URL_); await q.waitForFunction(() => window.MP && MP.app);
+  const [ch] = await Promise.all([q.waitForEvent('filechooser', { timeout: 5000 }), q.locator(sel).tap()]);
+  await ch.setFiles(phoneClip());
+  if (mode === 'güç') { await q.locator('#tap').waitFor({ timeout: 5000 }); assert.equal(await q.evaluate(() => MP.app.src.kind), 'pat'); await q.locator('#tap').tap(); }
+  await q.waitForFunction(() => MP.app.src.kind === 'vid' && MP.app.video.currentTime > .3, null, { timeout: 15000 });
+  const px = await q.evaluate(() => [...MP.app.R.signal(1, 1, [.5, .5, 1e-4, 1e-4], [1, 0])].slice(0, 3)); [0x14, 0x28, 0xc8].forEach((v, i) => assert.ok(Math.abs(v - px[i]) <= 12, String(px)));
+  assert.equal(await q.locator('#tap').isVisible(), false); assert.equal(await q.locator('#msg').isVisible(), false); assert.deepEqual(bad, []); await c.close();
+});
+
 test('yanlış dosya anlaşılır bir ileti verir, oynatıcı çalışmaya devam eder', async () => {
   const f = path.join(os.tmpdir(), 'bozuk.mov'); fs.writeFileSync(f, 'video degil'); await pg.setInputFiles('#file', f);
-  await pg.waitForFunction(() => !document.getElementById('msg').hidden); assert.match(await pg.textContent('#msg'), /açılamadı/); assert.equal(await pg.evaluate(() => MP.app.src.kind), 'pat');
+  await pg.waitForFunction(() => /açılamadı/.test(document.getElementById('msg').textContent)); assert.equal(await pg.evaluate(() => MP.app.src.kind), 'pat');
 });
 
 test('dar ekranlarda yatay taşma yok; konsol temiz', async () => {

@@ -34,6 +34,11 @@ nav a:hover{color:var(--ink)}nav a[aria-current]{background:var(--on);color:#111
 .seg{display:flex}.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:4px 0 0 4px;margin:0}.seg button:last-child{border-radius:0 4px 4px 0}
 .tools{border-top:1px solid var(--line)}
 button{min-height:44px;padding:0 14px;border:1px solid #4a4a4a;border-radius:4px;background:transparent;color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;white-space:nowrap}
+/* Seçici düğmesi: gerçek dosya alanı düğmenin üstünde saydam durur; telefonda dokunuş doğrudan ona gider */
+.pick{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--on);border-radius:4px;font-weight:600;white-space:nowrap;overflow:hidden}.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}.pick input::file-selector-button{cursor:pointer}.pick:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
+.gal{display:none!important}@media(pointer:coarse){.gal{display:inline-flex!important}.desk{display:none}}
+#tap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;min-height:56px;padding:0 24px;font-size:18px;box-shadow:0 6px 30px #000a}
+#vid{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 button:hover{border-color:#8a8a8a}button[aria-pressed=true],.solid{background:var(--on);color:#111;border-color:var(--on)}
 button:disabled,input:disabled{opacity:.35;cursor:default}
 .ico{width:44px;padding:0;display:grid;place-items:center}.ico svg{width:22px;fill:currentColor}
