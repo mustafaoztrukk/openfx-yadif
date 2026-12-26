@@ -45,7 +45,7 @@ test('oda ışığı: 10 lüks, %1,1 yansıma', () => {
 test('mutlak kipte nit korunur, D93 beyazı kırpılmaz', () => {
   const m = { ...mon('hx3110'), def: { ...mon('hx3110').def, white: 'D65' } };
   near(M.srgbDec(M.host(M.setup(m, m.def, { ...env, mode: 'abs', nits: 400 }, 0), [1, 1, 1])[1]), 0.25, 1e-4);
-  const h = M.host(M.setup(m, { ...m.def, white: 'D93' }, env, 0), [1, 1, 1]); near(Math.max(...h), 1, 1e-6); assert.ok(h[0] < h[2]);
+  const h = M.host(M.setup(m, { ...m.def, white: 'D93S' }, env, 0), [1, 1, 1]); near(Math.max(...h), 1, 1e-6); assert.ok(h[0] < h[2]);
 });
 test('CIEDE2000 yayımlanmış test çiftleriyle aynı (Sharma ve ark.)', () => {
   for (const [a, b, d] of [[[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425], [[50, 2.5, 0], [50, 0, -2.5], 4.3065], [[50, 2.5, 0], [73, 25, -18], 27.1492], [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644], [[2.0776, .0795, -1.135], [.9033, -.0636, -.5514], .9082]]) near(M.dE2000(a, b), d, 1e-4);
@@ -69,6 +69,7 @@ test('HX3110 ile CG1: fark Sony ofsetinden gelir, beyazda en büyük, saf kırm�
     const cg = M.setup(mon('cg1'), { ...mon('cg1').def, gamut }, env, 0), so = white => M.setup(mon('hx3110'), { ...mon('hx3110').def, gamut, white }, env, 0, cg), f = so('D65S');
     near(M.deltaE(f, [1, 1, 1]), 5.7, .1); assert.ok(M.deltaE(f, [.5, .5, .5]) > 3 && M.deltaE(f, [.78, .58, .47]) > 1.5); assert.ok(M.deltaE(f, [1, 0, 0]) < .1);
     const a = M.monLab(f, [1, 1, 1]), b = M.monLab(cg, [1, 1, 1]); assert.ok(a[2] < b[2] && a[1] > b[1], 'Sony daha mavi ve macenta');
+    for (const w of ['D65', 'D60', 'D50', 'D93']) { near(M.WHITES[w + 'S'][0], M.WHITES[w][0] - .006, 1e-9); near(M.WHITES[w + 'S'][1], M.WHITES[w][1] - .011, 1e-9); }
     assert.ok(M.deltaE(so('D65R'), [1, 1, 1]) < 5); assert.ok(M.deltaE(so('D65'), [1, 1, 1]) < .01);
   }
 });

@@ -37,7 +37,7 @@
       reflect: 0.011, def: Object.assign({}, DEF, { white: 'D65S' }),
       native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
         text: 'CG1’den beyazında ayrılır: Sony, D65’i bilerek x 0,3067 y 0,318 noktasına kaydırıyor, bu yüzden beyaz, gri ve ten daha soğuk, hafif macenta çıkar. Sony kılavuzunda bu kipin adı Native: birimin kendi üç ana rengi, verebildiği en geniş alan. Koordinatları yayımlanmadığı için burada DCI-P3 kabul edildi. Bu kabulle kırmızı, sarı ve yeşil daha canlı çıkar; mavi neredeyse değişmez.' },
-      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65S', 'D65R', 'D65', 'D50', 'D60', 'D93', 'DCI'],
+      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65S', 'D65R', 'D65', 'D60S', 'D50S', 'D93S', 'DCI'],
       lead: 'SDR’de tepe parlaklığının kırkta biriyle çalışır. 100 nit beyaz, tam ekranda bile 1.000 nit veren bir panel için sınırdan çok uzaktır; görüntü ne kadar parlak olursa olsun parlaklık düşmez.',
       points: [
         ['Renk', 'BT.709 modunda primerler Rec.709’a eşlenir; kapsama %100. Doygun kırmızı, yeşil ve mavi diğer üç monitörle aynı noktaya düşer.'],
@@ -57,7 +57,9 @@
         ['Rec.709 kapsaması', '%100', 'r', 'sony'],
         ['Renk uzayları', 'BT.2020, BT.709, EBU, SMPTE-C, DCI-P3, S-Gamut3, S-Gamut3.Cine', 'r', 'sony'],
         ['EOTF', '2.2, 2.4, 2.6, CRT, 2.4 (HDR), S-Log3, PQ, HLG', 'r', 'sony'],
-        ['Fabrika D65 beyazı', 'x 0,3067 y 0,3180 (standart D65’ten −0,006 / −0,011)', 'r', 'sonyawa'],
+        ['Fabrika D65 beyazı', 'x 0,3067 y 0,3180 (standart D65’ten −0,006 / −0,011)', 'r', 'sonyman'],
+        ['Öbür beyaz ayarları', 'D93, D60 ve D50’de de aynı ofset var; DCI’da yok', 'r', 'sonyman'],
+        ['Renk alanı ve ışık spektrumu', 'HX310 ile aynı', 'r', 'sonyawa'],
         ['Sony’nin sonraki beyaz önerisi', 'x 0,3067 y 0,3205 (HX310 için yayımlandı; HX3110 için de geçerli sayılıyor)', 'r', 'sonycm'],
         ['Renk sıcaklığı', 'D50, D60, D65, D93, DCI, 10 kullanıcı ayarı', 'r', 'sony'],
         ['Görüş açısı', '89° her yönde (kontrast 10:1 üstü)', 'r', 'sony'],
@@ -167,7 +169,7 @@
   const NAMES = {
     gamut: { '709': 'BT.709', ebu: 'EBU', smptec: 'SMPTE-C', p3: 'DCI-P3', '2020': 'BT.2020', adobe: 'Adobe RGB', native: 'Native (panelin kendisi)' },
     eotf: { '2.2': 'Gamma 2.2', '2.35': 'EBU (2.35)', '2.4': 'Gamma 2.4', '2.6': 'Gamma 2.6', srgb: 'sRGB', '1886': 'BT.1886 (kalibrasyon hedefi)' },
-    white: { D65: 'D65 (standart)', D65S: 'D65 (Sony ofsetli, fabrika)', D65R: 'D65 (Sony’nin sonraki önerisi)', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
+    white: { D65: 'D65 (standart)', D65S: 'D65 (Sony ofsetli, fabrika)', D65R: 'D65 (Sony’nin sonraki önerisi)', D60S: 'D60 (Sony ofsetli)', D50S: 'D50 (Sony ofsetli)', D93S: 'D93 (Sony ofsetli)', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
     kind: { r: 'Üretici', o: 'Ölçüm', h: 'Hesap', v: 'Varsayım' }
   };
   const api = { MONITORS, SRC, NAMES };

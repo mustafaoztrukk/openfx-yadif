@@ -17,6 +17,7 @@
     D60: [0.32168, 0.33767], D50: [0.3457, 0.3585],
     D93: [0.2831, 0.2971], DCI: [0.3140, 0.3510]
   };
+  for (const w of ['D60', 'D50', 'D93']) WHITES[w + 'S'] = [WHITES[w][0] - .006, WHITES[w][1] - .011];   // HX3110 kılavuzu: aynı ofset bu ayarlarda da var
 
   // --- 3x3 matris yardımcıları (satır öncelikli) ---
   const mul = (a, b) => a.map(r => [0, 1, 2].map(j => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));

@@ -20,7 +20,7 @@
     if (!o || typeof o !== 'object') return;
     const f = fresh();
     for (const k in f) if (o[k] !== undefined && typeof o[k] === typeof f[k]) S[k] = f[k] instanceof Object && !Array.isArray(f[k]) ? Object.assign(f[k], o[k]) : o[k];
-    if (o.v !== 3) { S.v = 3; const w = S.mon.hx3110; if (w && w.white === 'D65') w.white = 'D65S'; }   // eski kayıt: Sony'nin fabrika beyazı bilinmiyordu
+    if (!(o.v >= 3)) { S.v = 3; const w = S.mon.hx3110; if (w && byId('hx3110').whites.includes(w.white + 'S')) w.white += 'S'; }   // eski kayıt: Sony'nin fabrika beyazı bilinmiyordu
     if (S.base !== 'ref' && !byId(S.base)) S.base = 'ref';
     for (const m of MONITORS) {                       // eski kayıtta artık olmayan seçenek varsa fabrikaya dön
       const s = S.mon[m.id] = Object.assign({}, m.def, S.mon[m.id]);
