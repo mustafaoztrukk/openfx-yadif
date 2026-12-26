@@ -7,7 +7,16 @@ SDR Rec.709 görüntüyü dört referans monitörün davranışıyla gösteren v
 
 - **Panelin kendi rengi** (varsayılan): Rec.709 sinyal, monitör Native ayarındaymış gibi panelin kendi ana renkleriyle çizilir.
   Dört monitörün renk farkı burada görünür ve kare başına ΔE2000 olarak ölçülür.
-- **Rec.709'a kalibre**: renkler eşleşir; siyah, parlaklık sınırı ve kadraj farkı kalır.
+- **Rec.709'a kalibre**: doygun renkler eşleşir; HX3110'un kaydırılmış beyazı, siyah, parlaklık sınırı ve kadraj farkı kalır.
+
+"Fark neye göre" seçimi ölçümün referansını belirler: Rec.709 veya monitörlerden biri. Dörtlü görünümdeki "Birbirlerinden farkı"
+düğmeleri iki monitörü bölünmüş ekranda açar.
+
+### HX3110 ile CG1
+
+İkisi için de DCI-P3 ana renkleri kabul edildi; aradaki fark D65 beyazından gelir. Sony'nin fabrika D65'i ofsetlidir
+(x 0,3067 y 0,3180; standart D65'ten −0,006 / −0,011), CG1'inki standart D65'tir. Fark beyazda ΔE 5,7, orta gride 3,5, açık tende 2,1,
+saf renklerde sıfıra yakındır. Sony'nin sonraki önerisi (y 0,3205) ve ofsetsiz D65 beyaz noktası seçeneklerinde var.
 
 | Monitör | Native K / Y / M (xy) | Dayanak |
 |---|---|---|

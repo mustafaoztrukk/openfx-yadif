@@ -13,7 +13,8 @@
     'adobe': [[0.640, 0.330], [0.210, 0.710], [0.150, 0.060]]
   };
   const WHITES = {
-    D65: [0.3127, 0.3290], D60: [0.32168, 0.33767], D50: [0.3457, 0.3585],
+    D65: [0.3127, 0.3290], D65S: [0.3067, 0.3180], D65R: [0.3067, 0.3205],   // D65S: Sony fabrika ofseti; D65R: Sony'nin sonraki önerisi
+    D60: [0.32168, 0.33767], D50: [0.3457, 0.3585],
     D93: [0.2831, 0.2971], DCI: [0.3140, 0.3510]
   };
 
@@ -74,21 +75,26 @@
     return peak * Math.pow(Math.min(apl, 100) / win, -s);
   }
 
-  /* Bir monitör + ayar için shader'a ve ölçere giden bütün sayılar. */
-  function setup(mon, set, env, apl) {
+  const toHostOf = p3 => inv(rgbToXYZ(p3 ? 'p3' : '709', 'D65')), gamutOf = (mon, set) => set.gamut === 'native' ? set.xy || mon.native.xy : set.gamut;
+  // Monitör beyazının izleyici ekranında istediği en yüksek kanal (D65 dışında 1'i aşar)
+  const peakOf = (mon, set, p3) => Math.max(...mulV(mul(toHostOf(p3), rgbToXYZ(gamutOf(mon, set), set.white)), [1, 1, 1]));
+
+  /* Bir monitör + ayar için shader'a ve ölçere giden bütün sayılar.
+     env.head: yan yana duran ekranların ortak tepe payı; parlaklıkları birbirine göre bozulmasın.
+     base: farkın ölçüldüğü referansın setup() sonucu; verilmezse kusursuz Rec.709. */
+  function setup(mon, set, env, apl, base) {
     const Lw = Math.min(set.lw, mon.maxNits), Lb = blackOf(mon, set);
-    const X = rgbToXYZ(set.gamut === 'native' ? set.xy || mon.native.xy : set.gamut, set.white);
+    const X = rgbToXYZ(gamutOf(mon, set), set.white);
     const e = eotfParams(set.eotf, Lw, Lb);
     const refl = env.lux * mon.reflect / Math.PI;
     const abl = Math.min(1, ablLimit(mon, apl || 0) / Lw);
-    const toHost = inv(rgbToXYZ(env.p3 ? 'p3' : '709', 'D65'));
-    let H = mul(toHost, X);
-    const wmax = Math.max(...mulV(H, [1, 1, 1]));
-    if (wmax > 1.0005) H = H.map(r => r.map(x => x / wmax));   // D65 dışı beyaz, kırpılmasın
+    const b = base ? { e: base.e, k: base.abl / base.Lw, X: base.X } : { e: E709, k: 1, X: X709 };
+    const wmax = Math.max(1, env.head || peakOf(mon, set, env.p3)), toHost = toHostOf(env.p3).map(r => r.map(x => x / wmax));   // D65 dışı beyaz kırpılmasın
+    const H = mul(toHost, X);
     // Göreli: monitör beyazı = ekran beyazı. Mutlak: nit karşılığı.
     const scale = (env.mode === 'abs' ? 1 / env.nits : 1 / Lw) * Math.pow(2, env.gain || 0);
     return { Lw, Lb, X, Y: X[1], e, refl, abl, H, scale, hb: env.cr ? 1 / env.cr : 0, hostEotf: env.eotf,
-      amp: env.amp || 1, Hr: mul(toHost, X709) };        // amp: Rec.709 referansına göre farkı büyütme katsayısı
+      amp: env.amp || 1, b, Hr: mul(toHost, b.X) };        // amp: referansa göre farkı büyütme katsayısı
   }
 
   // Sinyal -> monitörün ışığı
@@ -100,14 +106,14 @@
   // Monitörün ışığı -> izleyicinin ekranına yazılacak kod değeri (0..1)
   function host(p, rgb) {
     let lin = mulV(p.H, light(p, rgb).L).map(x => (x + p.refl) * p.scale);
-    if (p.amp !== 1) { const ref = mulV(p.Hr, rgb.map(v => Math.pow(v, 2.4))); lin = lin.map((x, i) => ref[i] * p.Lw * p.scale + p.amp * (x - ref[i] * p.Lw * p.scale)); }
+    if (p.amp !== 1) { const ref = mulV(p.Hr, rgb.map(v => eotf(p.b.e, v) * p.b.k)); lin = lin.map((x, i) => ref[i] * p.Lw * p.scale + p.amp * (x - ref[i] * p.Lw * p.scale)); }
     return lin.map(x => {
       x = Math.min(1, Math.max(0, (x - p.hb) / (1 - p.hb)));
       return p.hostEotf === 'srgb' ? srgbEnc(x) : Math.pow(x, 1 / parseFloat(p.hostEotf));
     });
   }
   // --- Renk farkı: CIEDE2000, her ekranın kendi beyazına göre ---
-  const X709 = rgbToXYZ('709', 'D65'), WN = xyToXYZ(WHITES.D65);
+  const X709 = rgbToXYZ('709', 'D65'), E709 = eotfParams('2.4', 1, 0), WN = xyToXYZ(WHITES.D65);
   function lab(XYZ) {
     const [x, y, z] = XYZ.map((v, i) => { v /= WN[i]; return v > 216 / 24389 ? Math.cbrt(v) : (24389 / 27 * v + 16) / 116; });
     return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
@@ -126,14 +132,14 @@
   }
   const refLab = rgb => lab(mulV(X709, rgb.map(v => Math.pow(v, 2.4))));
   const monLab = (p, rgb) => lab(mulV(p.X, rgb.map(v => eotf(p.e, v) * p.abl / p.Lw)));
-  const deltaE = (p, rgb) => dE2000(refLab(rgb), monLab(p, rgb));
+  const deltaE = (p, rgb) => dE2000(lab(mulV(p.b.X, rgb.map(v => eotf(p.b.e, v) * p.b.k))), monLab(p, rgb));   // p'nin kendi referansına göre
   /* Referans: kusursuz Rec.709 / gamma 2.4, sıfır siyah. Monitör profiliyle aynı biçimde. */
   const REF = { id: 'ref', maxNits: 1e4, black: { type: 'fixed', nits: 0, cr: Infinity }, abl: null, reflect: 0, def: { gamut: '709', eotf: '2.4', white: 'D65', lw: 100 } };
 
   /* Panelin siyah tabanının altında kalan sinyal: kayıpsız 2,4 eğrisi hangi sinyalde tabana ulaşıyor? */
   const buried = (Lw, Lb) => Math.pow(Lb / Lw, 1 / 2.4);
 
-  const api = { PRIMARIES, WHITES, mul, mulV, inv, rgbToXYZ, srgbDec, srgbEnc, eotfParams, eotf, contrastOf, blackOf, ablLimit, setup, light, host, buried, lab, dE2000, refLab, monLab, deltaE, REF };
+  const api = { PRIMARIES, WHITES, mul, mulV, inv, rgbToXYZ, srgbDec, srgbEnc, eotfParams, eotf, contrastOf, blackOf, ablLimit, peakOf, setup, light, host, buried, lab, dE2000, refLab, monLab, deltaE, REF };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else (root.MP = root.MP || {}).model = api;
 })(typeof window !== 'undefined' ? window : globalThis);

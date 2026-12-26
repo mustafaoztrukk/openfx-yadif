@@ -19,6 +19,7 @@
       <div class="bar mode">
         <div class="seg" role="group" aria-label="Renk kipi"><button id="mnat" aria-pressed="true">Panelin kendi rengi</button><button id="mcal" aria-pressed="false">Rec.709’a kalibre</button></div>
         <label class="sel"><span>Görünüm</span><select id="view"><option value="0">Görüntü</option><option value="3">Renk farkı haritası (ΔE)</option><option value="1">Işık haritası (nit)</option></select></label>
+        <label class="sel"><span>Fark neye göre</span><select id="base"></select></label>
         <label class="sel amp"><span>Renk farkını büyüt <b id="ampv">1×, gerçek</b></span><input id="amp" type="range" min="1" max="5" step="0.5" value="1"></label>
       </div>
       <div id="stage">
@@ -45,7 +46,7 @@
         <button id="full">Tam ekran</button>
       </div>
       <div class="bar tools">
-        <label class="sel" id="cmpwrap"><span>Bölerek karşılaştır</span><select id="cmp"></select></label>
+        <button id="cmpwrap" aria-pressed="true">Referansla böl</button>
         <label class="sel"><span>Kanal</span><select id="chan"><option value="0">Renkli</option><option value="1">Mono</option><option value="2">Yalnız kırmızı</option><option value="3">Yalnız yeşil</option><option value="4">Yalnız mavi</option></select></label>
         <label class="sel wide"><span>Gölge yükselt <b id="gainv">0 durak</b></span><input id="gain" type="range" min="0" max="8" step="1" value="0"></label>
         <label class="sel wide"><span>Oda ışığı <b id="luxv">0 lüks</b></span><input id="lux" type="range" min="0" max="100" step="5" value="0"></label>
@@ -79,7 +80,8 @@
     <h2>Bu simülasyonun sınırları</h2>
     <div class="cols">
       <p><b>Ekranınız tavanı belirler.</b> Hiçbir oynatıcı, sizin ekranınızın gösteremediği siyahı veya parlaklığı ekleyemez. 1.000:1 bir dizüstünde dört monitörün siyahı aynı görünür. Fark ışık haritası, gölge yükseltme ve piksel ölçerde sayı olarak okunur.</p>
-      <p><b>Kendi rengi, kalibrasyonsuz hâlidir.</b> “Panelin kendi rengi” kipi, Rec.709 sinyali monitörün Native ayarında çalışınca çıkan rengi gösterir. Monitör Rec.709’a ayarlandığında bu fark kaybolur; referans monitörün işi zaten budur.</p>
+      <p><b>Kendi rengi, kalibrasyonsuz hâlidir.</b> “Panelin kendi rengi” kipi, Rec.709 sinyali monitörün Native ayarında çalışınca çıkan rengi gösterir. Monitör Rec.709’a ayarlandığında bu farkın çoğu kaybolur; HX3110’un kaydırılmış beyazı kalır.</p>
+      <p><b>Beyaz farkı ölçü farkıdır.</b> Sony beyazı, ölçü aletinin gördüğüyle gözün gördüğü farklı panellerde ayrıştığı için kaydırıyor. Panellerin ışık spektrumu yayımlanmadığından, HX3110 ile CG1 yan yanayken gözünüzün göreceği fark buradaki sayıdan sapabilir.</p>
       <p><b>Renkler ekranınızın alanıyla sınırlı.</b> sRGB bir ekran, panellerin Rec.709 dışına taşan doygunluğunu gösteremez. P3 ekranda fark daha belirgindir; ΔE değerleri her ekranda doğrudur.</p>
       <p><b>Tarayıcı 8 bit verir.</b> Dört monitör de 10 bit çalışır. Oynatıcı bantlaşmayı azaltmak için çıkışa titreme (dither) ekler ama 10 bit kaynağın tüm basamaklarını göstermez.</p>
       <p><b>Simüle edilmeyenler:</b> görüş açısı, tepki süresi, panel homojenliği, metamerizm, Sony’nin CRT eğrisi, FSI’nin Highlights ABL kipi ve HDR modları. Bunlar için kullanılabilir ölçüm yayımlanmamış ya da kendi ekranınızın davranışı baskın.</p>

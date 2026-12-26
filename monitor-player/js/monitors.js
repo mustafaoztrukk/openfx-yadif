@@ -16,6 +16,8 @@
     edid:   ['CG2700X EDID kaydı', 'https://github.com/linuxhw/EDID/blob/master/Digital/Eizo/ENC3292/97420A193720'],
     edidqd: ['ASUS PG32UCDM EDID kaydı', 'https://github.com/linuxhw/EDID/blob/master/Digital/ASUS/AUS32F2/336F48020011'],
     fsimat: ['FSI ölçüm kılavuzu', 'https://flandersscientific.com/uploads/media/FSIColorMatrixInstructions.pdf'],
+    sonycm: ['Sony renk eşleme belgesi', 'https://pro.sony/s3/2021/01/22153635/Monitor_Colormatching_v100_201222_E.pdf'],
+    sonyawa: ['Sony beyaz ayarı kılavuzu 1.8', 'https://www.sony.jp/pro-monitor/download/pdf/Monitor_AutoWhiteAdjustment_User_Guide_V1_8_jp.pdf'],
     prad:   ['PRAD testi', 'https://cdn.eizo.de/fileadmin/Media_Content/Awards/international-en/ColorEdge/CG2700X/PRAD_Review_CG2700X_EN.pdf'],
     guide:  ['Guide Gestion des Couleurs', 'https://www.guide-gestion-des-couleurs.com/test-ecran-eizo-cg2700x.html'],
     dcw:    ['Digital Camera World', 'https://www.digitalcameraworld.com/reviews/eizo-coloredge-cg2700x'],
@@ -32,13 +34,14 @@
       px: [4096, 2160], mm: [685.7, 361.6], maxNits: 1000,
       black: { type: 'fixed', nits: 0.001, cr: 1e6, guess: true },
       abl: { win: 10, peak: 4000, full: 1000 },
-      reflect: 0.011, def: DEF,
+      reflect: 0.011, def: Object.assign({}, DEF, { white: 'D65S' }),
       native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
-        text: 'Sony kılavuzunda bu kipin adı Native: birimin kendi üç ana rengi, verebildiği en geniş alan. Koordinatları yayımlanmadığı için burada DCI-P3 kabul edildi. Bu kabulle kırmızı, sarı ve yeşil daha canlı çıkar; mavi neredeyse değişmez, ten hafifçe kırmızıya döner.' },
-      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'D50', 'D60', 'D93', 'DCI'],
+        text: 'CG1’den beyazında ayrılır: Sony, D65’i bilerek x 0,3067 y 0,318 noktasına kaydırıyor, bu yüzden beyaz, gri ve ten daha soğuk, hafif macenta çıkar. Sony kılavuzunda bu kipin adı Native: birimin kendi üç ana rengi, verebildiği en geniş alan. Koordinatları yayımlanmadığı için burada DCI-P3 kabul edildi. Bu kabulle kırmızı, sarı ve yeşil daha canlı çıkar; mavi neredeyse değişmez.' },
+      gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65S', 'D65R', 'D65', 'D50', 'D60', 'D93', 'DCI'],
       lead: 'SDR’de tepe parlaklığının kırkta biriyle çalışır. 100 nit beyaz, tam ekranda bile 1.000 nit veren bir panel için sınırdan çok uzaktır; görüntü ne kadar parlak olursa olsun parlaklık düşmez.',
       points: [
         ['Renk', 'BT.709 modunda primerler Rec.709’a eşlenir; kapsama %100. Doygun kırmızı, yeşil ve mavi diğer üç monitörle aynı noktaya düşer.'],
+        ['Beyaz', 'D65 ayarı ölçüde standart noktada durmaz. Sony, LCD’nin beyazı göze BVM-X300 OLED ve CRT gibi görünsün diye x’i 0,006, y’yi 0,011 düşürüyor. Standart D65’e ayarlı bir CG1’in yanında beyaz mavi-macentaya kaçar: ΔE 5,7. Aynı beyazı isterseniz Beyaz noktası’ndan “D65 (standart)” seçin.'],
         ['Siyah', 'Sony bu model için kontrast oranı yayımlamıyor. Simülasyon, önceki model HX310’un 1.000.000:1 değerini 1.000 nit’e uygular: 0,001 nit. Gerçek cihaz bundan daha iyi olabilir.'],
         ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir.']
       ],
@@ -54,6 +57,8 @@
         ['Rec.709 kapsaması', '%100', 'r', 'sony'],
         ['Renk uzayları', 'BT.2020, BT.709, EBU, SMPTE-C, DCI-P3, S-Gamut3, S-Gamut3.Cine', 'r', 'sony'],
         ['EOTF', '2.2, 2.4, 2.6, CRT, 2.4 (HDR), S-Log3, PQ, HLG', 'r', 'sony'],
+        ['Fabrika D65 beyazı', 'x 0,3067 y 0,3180 (standart D65’ten −0,006 / −0,011)', 'r', 'sonyawa'],
+        ['Sony’nin sonraki beyaz önerisi', 'x 0,3067 y 0,3205 (HX310 için yayımlandı; HX3110 için de geçerli sayılıyor)', 'r', 'sonycm'],
         ['Renk sıcaklığı', 'D50, D60, D65, D93, DCI, 10 kullanıcı ayarı', 'r', 'sony'],
         ['Görüş açısı', '89° her yönde (kontrast 10:1 üstü)', 'r', 'sony'],
         ['Kendi araçları', 'Dalga formu, vektörskop, renk skalası göstergesi, false color, kullanıcı LUT’u, çoklu görüntü', 'r', 'sonyman']
@@ -65,13 +70,13 @@
       black: { type: 'fixed', nits: 0.001, cr: 1e6 }, abl: null,
       reflect: 0.011, def: DEF,
       native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
-        text: 'EIZO, Native’i seçilebilir renk alanları arasında sayıyor ama koordinat vermiyor. DCI-P3 kapsaması %100 yazdığı için P3 noktaları kabul edildi. HX3110 ile aynı görünmesinin nedeni bu: iki paneli ayıracak yayımlanmış veri yok.' },
+        text: 'EIZO, Native’i seçilebilir renk alanları arasında sayıyor ama koordinat vermiyor. DCI-P3 kapsaması %100 yazdığı için P3 noktaları kabul edildi. HX3110’dan farkı beyazdadır: CG1’de D65 standart noktada (x 0,3127 y 0,3290) durur, Sony’ninki kaydırılmıştır. Yan yana CG1 daha sıcak ve daha yeşil görünür.' },
       gamuts: ['709', 'ebu', 'smptec', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
       lead: 'EIZO, bu panelde bölgesel karartma ve parlaklık sınırlayıcı (ABL) olmadığını söylüyor. Rec.709 işinde bunun karşılığı şu: karanlık karede parlak bir nokta, çevresindeki siyahı kaldırmaz.',
       points: [
         ['Renk', 'BT.709 ön ayarının yanında BT.709 Clipping modu var: BT.2020 görüntüyü 709 sınırında keserek HDTV’de nasıl görüneceğini gösterir. Kaynak zaten 709 ise bu mod bir şey değiştirmez.'],
         ['Siyah', '1.000 nit ve 1.000.000:1 birlikte 0,001 nit eder. SDR’de arka ışık kısılırsa siyah daha da iner; EIZO bunu yayımlamadığı için üst sınır kullanıldı.'],
-        ['Kadraj', 'HX3110 ile aynı ölçüde 17:9 panel. İki monitörün SDR simülasyonu bu yüzden pratikte aynı görünür.']
+        ['Kadraj', 'HX3110 ile aynı ölçüde 17:9 panel. Siyah ve kadrajda iki monitörü ayıran bir şey yok; fark beyazda.']
       ],
       spec: [
         ['Native kip', 'Var (seçilebilir renk alanı)', 'r', 'cg1pdf'],
@@ -84,6 +89,8 @@
         ['Simüle edilen siyah', '0,001 nit (1.000 nit ÷ 1.000.000)', 'h', 'cg1pdf'],
         ['DCI-P3 kapsaması', '%100 (veri sayfası), %98 (duyuru); EIZO’nun iki kaynağı çelişiyor', 'r', 'cg1news'],
         ['Rec.709 ön ayarı', '100 nit, D65, gamma 2.4 (kardeş model CG2700S’in kılavuzundan)', 'v', 'cg27s'],
+        ['Beyaz noktası seçenekleri', 'D65, D65 (CRT), D50, DCI, Native, kullanıcı; simülasyon standart D65’i kullanır', 'r', 'cg1pdf'],
+        ['D65 (CRT) değeri', 'Yayımlanmamış; seçilirse Sony ile beyaz farkı azalabilir', 'v', 'cg1pdf'],
         ['Ön ayarlar', 'BT.709, BT.2020, DCI-P3, PQ_THEATER, PQ_DCI-P3, PQ_BT.2100, HLG_BT.2100, Calibration, SYNC_SIGNAL', 'r', 'cg1pdf'],
         ['Tepki süresi', '12 ms (griden griye)', 'r', 'cg1'],
         ['Görüş açısı', '178° / 178°', 'r', 'cg1'],
@@ -160,7 +167,7 @@
   const NAMES = {
     gamut: { '709': 'BT.709', ebu: 'EBU', smptec: 'SMPTE-C', p3: 'DCI-P3', '2020': 'BT.2020', adobe: 'Adobe RGB', native: 'Native (panelin kendisi)' },
     eotf: { '2.2': 'Gamma 2.2', '2.35': 'EBU (2.35)', '2.4': 'Gamma 2.4', '2.6': 'Gamma 2.6', srgb: 'sRGB', '1886': 'BT.1886 (kalibrasyon hedefi)' },
-    white: { D65: 'D65', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
+    white: { D65: 'D65 (standart)', D65S: 'D65 (Sony ofsetli, fabrika)', D65R: 'D65 (Sony’nin sonraki önerisi)', D50: 'D50', D60: 'D60', D93: 'D93', DCI: 'DCI' },
     kind: { r: 'Üretici', o: 'Ölçüm', h: 'Hesap', v: 'Varsayım' }
   };
   const api = { MONITORS, SRC, NAMES };

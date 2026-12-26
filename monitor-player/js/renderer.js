@@ -10,8 +10,9 @@ uniform sampler2D T;
 uniform vec4 I, Z;          // görüntünün panel içindeki yeri; yakınlaştırma penceresi
 uniform vec2 R;             // sinyal aralığı: çarpan, ofset
 uniform int chan, kind, he, view;
-uniform vec4 E;             // g, a, b, -
-uniform vec2 W;             // Lw, Lb
+uniform vec4 E, Er;         // g, a, b, -          (r: farkın ölçüldüğü referans)
+uniform vec2 W, Wr;         // Lw, Lb
+uniform int kr; uniform float br;
 uniform mat3 H, X, Hr, Xr; uniform vec3 Y, wn;
 uniform float refl, abl, scale, hb, hg, dith, amp;
 vec3 sig(){
@@ -50,17 +51,18 @@ vec3 heat(float d){
   if(d<1.) return vec3(.11); if(d<2.) return vec3(.29,.17,.09); if(d<4.) return vec3(.54,.27,.07);
   if(d<6.) return vec3(.82,.42,.06); if(d<9.) return vec3(1.,.68,.24); return vec3(1.,.93,.75);
 }
+vec3 eo(vec3 v,int k,vec4 e,vec2 w){
+  if(k==1) return e.y*pow(max(v+e.z,0.),vec3(e.x));
+  vec3 f=k==2?sdec(v):pow(v,vec3(e.x)); return (w.x-w.y)*f+w.y;
+}
 void main(){
   vec3 v=sig();
   if(view==2){ o=vec4(v,1.); return; }
-  vec3 L;
-  if(kind==1) L=E.y*pow(max(v+E.z,0.),vec3(E.x));
-  else { vec3 f=kind==2?sdec(v):pow(v,vec3(E.x)); L=(W.x-W.y)*f+W.y; }
-  L*=abl;
+  vec3 L=eo(v,kind,E,W)*abl;
   if(view==1){ o=vec4(zone(dot(Y,L)+refl),1.); return; }
-  if(view==3){ o=vec4(heat(de(lab(Xr*pow(v,vec3(2.4))),lab(X*L/W.x))),1.); return; }
+  if(view==3){ o=vec4(heat(de(lab(Xr*eo(v,kr,Er,Wr)*br),lab(X*L/W.x))),1.); return; }
   vec3 x=(H*L+refl)*scale;
-  if(amp!=1.){ vec3 r=Hr*pow(v,vec3(2.4))*W.x*scale; x=r+amp*(x-r); }
+  if(amp!=1.){ vec3 r=Hr*eo(v,kr,Er,Wr)*br*W.x*scale; x=r+amp*(x-r); }
   x=clamp((x-hb)/(1.-hb),0.,1.);
   x=he==0?senc(x):pow(x,vec3(hg));
   float n=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))-.5;
@@ -108,7 +110,6 @@ void main(){
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.enable(gl.SCISSOR_TEST);
       const w = MP.model.WHITES.D65; gl.uniform3f(this.u.wn, w[0] / w[1], 1, (1 - w[0] - w[1]) / w[1]);
-      gl.uniformMatrix3fv(this.u.Xr, true, MP.model.rgbToXYZ('709', 'D65').flat());
       this.fbo = {}; this.size = [16, 9]; this.max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     }
     upload(src, w, h) {
@@ -175,6 +176,7 @@ void main(){
       gl.uniform1i(u.kind, s.e.kind); gl.uniform4f(u.E, s.e.g, s.e.a, s.e.b, 0); gl.uniform2f(u.W, s.Lw, s.Lb);
       gl.uniformMatrix3fv(u.H, true, s.H.flat()); gl.uniform3fv(u.Y, s.Y);
       gl.uniformMatrix3fv(u.X, true, s.X.flat()); gl.uniformMatrix3fv(u.Hr, true, s.Hr.flat()); gl.uniform1f(u.amp, s.amp);
+      const b = s.b; gl.uniform1i(u.kr, b.e.kind); gl.uniform4f(u.Er, b.e.g, b.e.a, b.e.b, 0); gl.uniform2f(u.Wr, b.e.Lw, b.e.Lb); gl.uniform1f(u.br, b.k); gl.uniformMatrix3fv(u.Xr, true, b.X.flat());
       gl.uniform1f(u.refl, s.refl); gl.uniform1f(u.abl, s.abl); gl.uniform1f(u.scale, s.scale); gl.uniform1f(u.hb, s.hb);
       gl.uniform1i(u.he, s.hostEotf === 'srgb' ? 0 : 1); gl.uniform1f(u.hg, 1 / (parseFloat(s.hostEotf) || 2.2));
     }
