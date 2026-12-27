@@ -6,26 +6,29 @@
   const short = m => m.name.replace('ColorEdge ', '').replace('PROMINENCE ', '');
   const tr = (x, d) => x.toLocaleString('tr-TR', { maximumFractionDigits: d, minimumFractionDigits: 0 });
   const nit = x => x >= 100 ? tr(x, 0) : x >= 10 ? tr(x, 1) : x >= 1 ? tr(x, 2) : x === 0 ? '0' : x.toLocaleString('tr-TR', { maximumSignificantDigits: 2 });
-  const QUAD = 'karsilastir', KEY = 'rec709-sim-v2', OLD = 'rec709-sim-v1';
+  const maker = m => m.id === 'xmp310' ? 'FSI' : m.maker, nick = m => short(m).replace('BVM-', '');
+  const KEY = 'rec709-sim-v2', OLD = 'rec709-sim-v1';
 
   // ---------- durum ----------
   const fresh = () => ({
     mon: Object.fromEntries(MONITORS.map(m => [m.id, Object.assign({}, m.def)])),
     host: { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb' },
-    native: true, view: 0, amp: 1, xy: {}, lux: 0, gain: 0, chan: 0, base: 'ref', wipe: true, v: 3, split: .5, zoom: 1, cx: .5, cy: .5, mark: '', range: 'auto', wmode: 'parade', pat: 'day', pin: [.19, .53]
+    view: 0, xy: {}, lux: 0, gain: 0, chan: 0, v: 4, zoom: 1, cx: .5, cy: .5, mark: '', range: 'auto', wmode: 'parade', pat: 'day', pin: [.19, .53]
   });
+  const gamutsOf = m => m.gamuts.concat('native');
   const okXY = q => { if (!Array.isArray(q) || q.length !== 3 || !q.flat().every(v => typeof v === 'number' && v > .001 && v < .85)) return false; const [a, b, c] = q; return Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) > .02; };
+  const TOOLS = { view: 0, chan: 0, gain: 0, lux: 0, zoom: 1, mark: '', range: 'auto' };       // görüntüyü değiştiren araçlar: kaydedilmez, her açılışta kapalıdır
   let S = fresh();
   function restore(o) {
     if (!o || typeof o !== 'object') return;
     const f = fresh();
     for (const k in f) if (o[k] !== undefined && typeof o[k] === typeof f[k]) S[k] = f[k] instanceof Object && !Array.isArray(f[k]) ? Object.assign(f[k], o[k]) : o[k];
-    if (!(o.v >= 3)) { S.v = 3; const w = S.mon.hx3110; if (w && byId('hx3110').whites.includes(w.white + 'S')) w.white += 'S'; }   // eski kayıt: Sony'nin fabrika beyazı bilinmiyordu
-    if (S.base !== 'ref' && !byId(S.base)) S.base = 'ref';
+    Object.assign(S, TOOLS); S.v = 4;
+    if (!(o.v >= 3)) { const w = S.mon.hx3110; if (w && byId('hx3110').whites.includes(w.white + 'S')) w.white += 'S'; }   // eski kayıt: Sony'nin fabrika beyazı bilinmiyordu
     for (const m of MONITORS) {                       // eski kayıtta artık olmayan seçenek varsa fabrikaya dön
       const s = S.mon[m.id] = Object.assign({}, m.def, S.mon[m.id]);
       const q = S.xy[m.id]; if (q && !okXY(q)) delete S.xy[m.id];
-      if (!m.gamuts.includes(s.gamut) || !m.eotfs.includes(s.eotf) || !m.whites.includes(s.white)) S.mon[m.id] = Object.assign({}, m.def);
+      if (!gamutsOf(m).includes(s.gamut) || !m.eotfs.includes(s.eotf) || !m.whites.includes(s.white)) S.mon[m.id] = Object.assign({}, m.def);
     }
   }
   try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) restore(o); else { const v1 = JSON.parse(localStorage.getItem(OLD)); if (v1) restore({ mon: v1.mon, host: v1.host }); } } catch (e) { /* depolama yok */ }
@@ -33,23 +36,19 @@
   if (hot) { restore(hot.data); if (hot.snapshot) hot.snapshot(() => S); }
   let saveT; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* yok */ } }, 300); };
 
-  let tab = QUAD, apl = 0, stats = {}, dirty = true, scopeDirty = true;
-  const touch = () => { dirty = scopeDirty = shiftDirty = true; save(); };
+  let tab = MONITORS[0].id, apl = 0, dirty = true, scopeDirty = true;
+  const touch = () => { dirty = scopeDirty = true; save(); };
 
   // ---------- çizici ----------
   const cv = $('gl'); let R = null;
   try { R = new MP.Renderer(cv); } catch (e) { say('Bu tarayıcıda WebGL2 çalışmıyor; görüntü çizilemiyor. Güncel Chrome, Edge, Firefox veya Safari deneyin.', true); }
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); say('Ekran kartı bağlantısı koptu. Sayfayı yenileyin.', true); });
 
-  const env = () => ({ mode: S.host.mode, nits: +S.host.nits, cr: +S.host.cr, eotf: S.host.eotf, lux: S.lux, gain: S.gain, amp: S.amp, p3: !!(R && R.p3), head: headOf(tab === QUAD ? MONITORS : [byId(tab), cmpOf()]) });
-  const headOf = l => Math.max(1, ...l.filter(m => m && m !== M.REF).map(m => M.peakOf(m, setOf(m), !!(R && R.p3))));
+  const setOf = m => { const s = S.mon[m.id]; return s.gamut === 'native' ? Object.assign({}, s, { xy: xyOf(m) }) : s; };
   const xyOf = m => S.xy[m.id] || m.native.xy;
-  const setOf = m => m === M.REF ? Object.assign({}, M.REF.def, { lw: byId(tab) ? S.mon[tab].lw : 100 }) : S.native ? Object.assign({}, S.mon[m.id], { gamut: 'native', xy: xyOf(m) }) : S.mon[m.id];
-  const baseMon = () => byId(S.base) || M.REF;                 // farkın ölçüldüğü ekran: Rec.709 referansı veya bir monitör
-  const params = m => { const e = env(), b = baseMon(); return M.setup(m, setOf(m), e, apl, M.setup(b, setOf(b), e, apl)); };
-  const cmpOf = () => tab === QUAD || !S.wipe ? null : S.base === tab ? M.REF : baseMon();
-  const nameOf = m => m === M.REF ? 'Rec.709 referansı' : short(m);
-  const toBase = () => short(baseMon()) + (/310|3110/.test(S.base) ? '’a' : '’e');       // "XMP310’a göre", "CG1’e göre"
+  const p3 = !!(R && R.p3), HEAD = Math.max(...MONITORS.map(m => M.peakOf(m, m.def, p3)));      // Sony'nin kaydırılmış beyazına yer: monitör değiştirince parlaklık zıplamaz
+  const env = () => ({ mode: S.host.mode, nits: +S.host.nits, cr: +S.host.cr, eotf: S.host.eotf, lux: S.lux, gain: S.gain, p3, head: Math.max(HEAD, M.peakOf(byId(tab), setOf(byId(tab)), p3)) });
+  const params = m => M.setup(m, setOf(m), env(), apl);
   const RANGE = { auto: [1, 0], exp: [255 / 219, -16 / 219], comp: [219 / 255, 16 / 255] };
 
   // ---------- kaynak ----------
@@ -150,175 +149,108 @@
   const jump = s => { if (src.kind === 'vid') video.currentTime = Math.min(video.duration || 0, Math.max(0, video.currentTime + s)); };
   function tc(t, f) { const n = Math.floor(t * f + .01), r = Math.round(f), p = x => String(x).padStart(2, '0'), s = Math.floor(n / r); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60, n % r].map(p).join(':'); }
 
-  // ---------- yerleşim: aynı ölçekte mm -> piksel ----------
-  let cells = [];
+  // ---------- yerleşim ----------
+  let cell = null;
   const coarse = matchMedia('(pointer: coarse)'); let fs = false, rot = false;
   // Olayın sahne içindeki yeri; sahne 90° çevriliyse eksenler de çevrilir
   const loc = e => { const r = $('stage').getBoundingClientRect(); return rot ? [e.clientY - r.top, r.right - e.clientX] : [e.clientX - r.left, e.clientY - r.top]; };
   function layout() {
-    const st = $('stage'), full = fs; rot = fs && coarse.matches && tab !== QUAD && innerHeight > innerWidth && size[0] > size[1];
-    st.classList.toggle('quad', tab === QUAD); st.classList.toggle('full', fs); st.classList.toggle('rot', rot); document.body.classList.toggle('fs', fs);
+    const st = $('stage'), m = byId(tab); rot = fs && coarse.matches && innerHeight > innerWidth && size[0] > size[1];
+    st.classList.toggle('full', fs); st.classList.toggle('rot', rot); document.body.classList.toggle('fs', fs);
     const W = st.clientWidth, H = st.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-    const quad = tab === QUAD, list = quad ? MONITORS : [byId(tab)];
-    const bz = full && !quad ? 0 : full ? 5 : 11, tagH = full ? (quad ? 26 : 0) : quad || W < 600 ? 50 : 30, pad = full ? (quad ? 5 : 0) : quad ? (W < 600 ? 6 : 12) : 22;   // bz: mm
-    const mm = m => full && !quad ? size : m.mm;                // tek monitörlü tam ekranda panelin değil görüntünün oranı: en büyük resim
-    const maxW = Math.max(...list.map(m => mm(m)[0])) + 2 * bz, maxH = Math.max(...list.map(m => mm(m)[1])) + 2 * bz, fit = n => Math.min((W / n - 2 * pad) / maxW, (H / (list.length / n) - tagH - 2 * pad) / maxH);
-    const n = !quad ? 1 : full ? [1, 2, 4].reduce((a, b) => fit(b) > fit(a) ? b : a) : 2, k = fit(n), cw = W / n, ch = H / (list.length / n);
-    cells = list.map((m, i) => {
-      const w = mm(m)[0] * k, h = mm(m)[1] * k, b = bz * k, x = (i % n) * cw + (cw - w) / 2, y = (i / n | 0) * ch + (ch - tagH - h) / 2;
-      const px = [x, y, w, h].map(v => Math.round(v * dpr)), ia = size[0] / size[1], pa = full && !quad ? ia : m.px[0] / m.px[1];
-      const iw = Math.min(1, ia / pa), ih = Math.min(1, pa / ia);
-      return { m, x: px[0] / dpr, y: px[1] / dpr, w: px[2] / dpr, h: px[3] / dpr, b, px, img: [(1 - iw) / 2, (1 - ih) / 2, iw, ih] };
-    });
-    $('cells').innerHTML = cells.map((c, i) => `<div class="mon" style="left:${c.x - c.b}px;top:${c.y - c.b}px;width:${c.w + 2 * c.b}px;height:${c.h + 2 * c.b}px"><div class="scr" data-i="${i}" style="left:${c.b}px;top:${c.b}px;width:${c.w}px;height:${c.h}px"></div>${tagH ? `<div class="tag"><b>${c.m.maker === 'Flanders Scientific' ? 'FSI' : c.m.maker} ${short(c.m)}</b><i data-tag="${c.m.id}"></i></div>` : ''}</div>`).join('');
+    const bz = fs ? 0 : 11, tagH = fs ? 0 : W < 600 ? 46 : 30, pad = fs ? 0 : W < 600 ? 6 : 22;            // bz: çerçeve, mm
+    const mm = fs ? size : m.mm, k = Math.min((W - 2 * pad) / (mm[0] + 2 * bz), (H - tagH - 2 * pad) / (mm[1] + 2 * bz));   // tam ekranda panelin değil görüntünün oranı: en büyük resim
+    const w = mm[0] * k, h = mm[1] * k, b = bz * k, px = [(W - w) / 2, (H - tagH - h) / 2, w, h].map(v => Math.round(v * dpr));
+    const ia = size[0] / size[1], pa = fs ? ia : m.px[0] / m.px[1], iw = Math.min(1, ia / pa), ih = Math.min(1, pa / ia);
+    const c = cell = { m, x: px[0] / dpr, y: px[1] / dpr, w: px[2] / dpr, h: px[3] / dpr, px, img: [(1 - iw) / 2, (1 - ih) / 2, iw, ih] };
+    $('cells').innerHTML = `<div class="mon" style="left:${c.x - b}px;top:${c.y - b}px;width:${c.w + 2 * b}px;height:${c.h + 2 * b}px"><div class="scr" style="left:${b}px;top:${b}px;width:${c.w}px;height:${c.h}px"></div>${tagH ? `<div class="tag"><b>${maker(m)} ${short(m)}</b><i id="tag"></i></div>` : ''}</div>`;
     overlay(); tags(); dirty = true;
   }
   function overlay() {
     const box = (c, ix, iy, iw, ih) => `<div class="box" style="left:${c.x + ix}px;top:${c.y + iy}px;width:${iw}px;height:${ih}px"></div>`;
-    let h = '';
-    for (const c of cells) {
-      const X = c.img[0] * c.w, Y = c.img[1] * c.h, w = c.img[2] * c.w, hh = c.img[3] * c.h;
-      if (S.mark && S.zoom === 1) {
-        if (S.mark === 'safe') for (const s of [.93, .9]) h += box(c, X + w * (1 - s) / 2, Y + hh * (1 - s) / 2, w * s, hh * s);
-        else { const a = +S.mark, ia = w / hh, bw = a > ia ? w : hh * a, bh = a > ia ? w / a : hh; h += box(c, X + (w - bw) / 2, Y + (hh - bh) / 2, bw, bh); }
-      }
-      const z = zoomRect(), u = (S.pin[0] - z[0]) / z[2], v = (S.pin[1] - z[1]) / z[3];
-      if (!fs && u > 0 && u < 1 && v > 0 && v < 1) h += `<div class="pin" style="left:${c.x + X + u * w}px;top:${c.y + Y + v * hh}px"></div>`;
+    const c = cell, X = c.img[0] * c.w, Y = c.img[1] * c.h, w = c.img[2] * c.w, hh = c.img[3] * c.h; let h = '';
+    if (S.mark && S.zoom === 1) {
+      if (S.mark === 'safe') for (const s of [.93, .9]) h += box(c, X + w * (1 - s) / 2, Y + hh * (1 - s) / 2, w * s, hh * s);
+      else { const a = +S.mark, ia = w / hh, bw = a > ia ? w : hh * a, bh = a > ia ? w / a : hh; h += box(c, X + (w - bw) / 2, Y + (hh - bh) / 2, bw, bh); }
     }
-    const c = cells[0], cmp = cmpOf(), wp = $('wipe'); wp.hidden = !cmp;
-    if (cmp) {
-      wp.style.cssText = `left:${c.x + c.w * S.split}px;top:${c.y}px;height:${c.h}px`; wp.setAttribute('aria-valuenow', Math.round(S.split * 100));
-      h += `<div class="side" style="left:${c.x + 8}px">${short(c.m)}</div><div class="side" style="right:${$('stage').clientWidth - c.x - c.w + 8}px">${nameOf(cmp)}</div>`.replace(/style="/g, `style="top:${c.y + 8}px;`);
-    }
+    const z = zoomRect(), u = (S.pin[0] - z[0]) / z[2], v = (S.pin[1] - z[1]) / z[3];
+    if (measuring() && u > 0 && u < 1 && v > 0 && v < 1) h += `<div class="pin" style="left:${c.x + X + u * w}px;top:${c.y + Y + v * hh}px"></div>`;
     $('over').innerHTML = h;
   }
-  function tags() { document.querySelectorAll('[data-de]').forEach(e => { const d = stats[e.dataset.de]; e.textContent = e.dataset.de === S.base ? 'referans' : d ? `${tr(d[0], 1)} (en çok ${tr(d[1], 1)})` : ''; }); document.querySelectorAll('[data-tag]').forEach(e => { const p = params(byId(e.dataset.tag)); const d = stats[e.dataset.tag], w = tab === QUAD && (fs || $('stage').clientWidth < 900); e.textContent = e.dataset.tag === S.base ? (w ? 'referans' : 'Fark buna göre ölçülüyor') : d ? `${w ? '' : S.base === 'ref' ? 'Rec.709’dan farkı ' : toBase() + ' göre farkı '}ΔE ${tr(d[0], 1)}, en çok ${tr(d[1], 1)}` : `siyah ${nit(p.Lb)} nit`; }); }
+  const measuring = () => !fs && $('tools').open;
+  const plainName = t => t.replace(/ \(.*\)/, '');
+  function tags() { const s = S.mon[tab]; if ($('tag')) $('tag').textContent = [s.gamut === '709' ? 'Rec.709' : plainName(NAMES.gamut[s.gamut]), plainName(NAMES.eotf[s.eotf]), plainName(NAMES.white[s.white]), s.lw + ' nit'].join(', '); }
   const zoomRect = () => { const s = 1 / S.zoom, c = v => Math.min(1 - s, Math.max(0, v - s / 2)); return [c(S.cx), c(S.cy), s, s]; };
 
   function render() {
-    if (!R) return; R.clear(); const z = zoomRect(), v = S.view, r = RANGE[S.range], cmp = cmpOf();
-    for (const c of cells) {
-      R.draw(c.px, c.img, z, r, S.chan, v, params(c.m), cmp ? [0, S.split] : null);
-      if (cmp) R.draw(c.px, c.img, z, r, S.chan, v === 3 ? 0 : v, params(cmp), [S.split, 1]);
-    }
+    if (!R) return; R.clear(); R.draw(cell.px, cell.img, zoomRect(), RANGE[S.range], S.chan, S.view, params(cell.m));
   }
 
   // ---------- ölçüm ----------
-  const SW = 256, SH = 144, PAIRS = MONITORS.flatMap((a, i) => MONITORS.slice(i + 1).map(b => [a.id, b.id]));
+  const SW = 256, SH = 144;
   function measure() {
     if (!R) return;
     const px = R.signal(SW, SH, [0, 0, 1, 1], RANGE[S.range]);
     const e = M.eotfParams('2.4', 1, 0); let sum = 0;     // ortalama parlaklık (APL): 709 luma, gamma 2.4
     for (let i = 0; i < px.length; i += 4) sum += .2126 * M.eotf(e, px[i] / 255) + .7152 * M.eotf(e, px[i + 1] / 255) + .0722 * M.eotf(e, px[i + 2] / 255);
     const a = 100 * sum / (SW * SH); if (Math.abs(a - apl) > .3) { apl = a; dirty = true; tags(); }
-    // Renk farkı: her monitör için örneklenen piksellerde ΔE2000 ortalaması ve en büyüğü
-    const all = MONITORS.map(params), base = params(baseMon()), jobs = MONITORS.map((q, k) => [q.id, 4, k, 0, 0]).concat(tab === QUAD ? PAIRS.map(([a, b]) => [a + '-' + b, MONITORS.indexOf(byId(a)), MONITORS.indexOf(byId(b)), 0, 0]) : []); let n = 0;
-    for (let i = 0; i < SW * SH; i += 23) {
-      const c = [px[i * 4] / 255, px[i * 4 + 1] / 255, px[i * 4 + 2] / 255], l = all.map(p => M.monLab(p, c)); l.push(M.monLab(base, c)); n++;
-      for (const j of jobs) { const d = M.dE2000(l[j[1]], l[j[2]]); j[3] += d; if (d > j[4]) j[4] = d; }
-    }
-    stats = {}; for (const j of jobs) stats[j[0]] = [j[3] / n, j[4]]; tags();
-    if (shiftDirty || performance.now() - shiftT > 1500) { shiftT = performance.now(); shiftDirty = false; shift(px, all); }
-    const m = byId(tab) || M.REF, p = params(m);
+    const m = byId(tab), p = params(m), g = S.mon[tab].gamut; readouts(p);
+    if (!measuring()) return;
     if ($('wfm').getBoundingClientRect().top < innerHeight) {
-      scopes.waveform($('wfm'), px, SW, SH, S.wmode, v => tab === QUAD ? '' : nit(M.eotf(p.e, v) * p.abl + p.refl));
-      scopes.vectorscope($('vec'), px, SW, SH); scopes.cie($('cie'), px, SW, SH, p, S.native ? (m === M.REF ? MONITORS : [m]).map(xyOf) : m === M.REF || S.mon[m.id].gamut === '709' ? [] : [M.PRIMARIES[S.mon[m.id].gamut]]);
+      scopes.waveform($('wfm'), px, SW, SH, S.wmode, v => nit(M.eotf(p.e, v) * p.abl + p.refl));
+      scopes.vectorscope($('vec'), px, SW, SH); scopes.cie($('cie'), px, SW, SH, p, g === '709' ? [] : [g === 'native' ? xyOf(m) : M.PRIMARIES[g]]);
     }
-    readouts(p); probe(S.pin);
+    probe(S.pin);
   }
   function probe(uv) {
     if (!R) return;
     const d = R.signal(1, 1, [uv[0] - 5e-5, uv[1] - 5e-5, 1e-4, 1e-4], RANGE[S.range]), c = [d[0], d[1], d[2]], s = c.map(x => x / 255);
     const Yr = M.rgbToXYZ('709', 'D65')[1], ideal = s.reduce((a, v, i) => a + Yr[i] * 100 * Math.pow(v, 2.4), 0);
-    $('psig').innerHTML = `<i style="background:rgb(${c})"></i>Sinyal RGB %${s.map(v => tr(v * 100, 1)).join(' / ')}, kusursuz 2.4: ${nit(ideal)} nit`;
-    $('ptab').innerHTML = MONITORS.map(m => {
-      const p = params(m), l = M.light(p, s);
-      return `<tr${m.id === tab ? ' class="act"' : ''}><td>${short(m)}</td><td>${nit(l.Y)}</td><td>${l.xy.map(v => tr(v, 3)).join(' ')}</td><td>${tr(M.deltaE(p, s), 1)}</td></tr>`;
-    }).join('');
-  }
-
-  // ---------- renk kayması tablosu ----------
-  let shiftT = 0, shiftDirty = true, shiftHtml = '';
-  const BASE = [['Beyaz', 1, 1, 1], ['Nötr gri', .5, .5, .5], ['Açık ten', .78, .58, .47], ['Koyu ten', .45, .32, .26], ['Kırmızı', 1, 0, 0], ['Yeşil', 0, 1, 0], ['Mavi', 0, 0, 1], ['Camgöbeği', 0, 1, 1], ['Macenta', 1, 0, 1], ['Sarı', 1, 1, 0]];
-  function hueOf(c) { const a = Math.max(...c), d = a - Math.min(...c); if (!d) return 0; const [r, g, b] = c, h = a === r ? (g - b) / d % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; }
-  function colorName(c) {
-    const h = hueOf(c), a = Math.max(...c), sat = 1 - Math.min(...c) / a;
-    if (h >= 10 && h < 42 && a < .7) return a < .4 ? 'Koyu kahverengi' : 'Kahverengi'; if (h >= 10 && h < 42 && sat < .55) return 'Ten, kum';
-    const n = [[14, 'kırmızı'], [42, 'turuncu'], [68, 'sarı'], [160, 'yeşil'], [200, 'camgöbeği'], [255, 'mavi'], [290, 'mor'], [340, 'macenta'], [361, 'kırmızı']].find(x => h < x[0])[1];
-    const t = (a < .4 ? 'koyu ' : a > .8 && Math.min(...c) > .45 ? 'açık ' : '') + n; return t[0].toLocaleUpperCase('tr-TR') + t.slice(1);
-  }
-  /* Karedeki belirgin renkler: 24 ton × 3 parlaklık kutusunda, alan × doygunluk ağırlığıyla ilk altısı */
-  function palette(px) {
-    const B = {};
-    for (let i = 0; i < SW * SH * 4; i += 12) {
-      const c = [px[i], px[i + 1], px[i + 2]], a = Math.max(...c), d = a - Math.min(...c); if (d < 22 || a < 40) continue;
-      const k = (hueOf(c) / 15 | 0) + '-' + (a < 100 ? 0 : a < 190 ? 1 : 2), b = B[k] || (B[k] = [0, 0, 0, 0, 0]); b[0] += c[0]; b[1] += c[1]; b[2] += c[2]; b[3]++; b[4] += d;
-    }
-    const l = Object.values(B).filter(b => b[3] > 12).sort((x, y) => y[4] - x[4]), out = [];
-    for (const b of l) { const c = [0, 1, 2].map(i => b[i] / b[3] / 255), L = M.refLab(c); if (out.every(o => M.dE2000(M.refLab(o), L) > 9)) out.push(c); if (out.length === 6) break; }
-    return out;
-  }
-  function shift(px, ps) {
-    const e = Object.assign(env(), { amp: 1, gain: 0, lux: 0, cr: 0, mode: 'rel', head: headOf(MONITORS) }), css = v => R.p3 ? `color(display-p3 ${v.map(x => x.toFixed(4)).join(' ')})` : `rgb(${v.map(x => Math.round(x * 255)).join(' ')})`;
-    const list = (byId(tab) ? [byId(tab)] : []).concat(MONITORS.filter(m => m.id !== tab)), bm = baseMon(), ref = M.setup(bm, bm === M.REF ? M.REF.def : setOf(bm), e, 0), q = list.map(m => M.setup(m, setOf(m), e, 0, ref));
-    const row = (n, c) => `<tr><td>${n}</td>${q.map(p => `<td><div class="sw"><i style="--r:${css(M.host(ref, c))};--m:${css(M.host(p, c))}"></i><b>${tr(M.deltaE(p, c), 1)}</b></div></td>`).join('')}</tr>`, own = palette(px);
-    const h = `<thead><tr><th class="name">Renk</th>${list.map(m => `<th>${short(m)}</th>`).join('')}</tr></thead><tbody>${own.length ? `<tr class="grp"><td colspan="5">Şu anki karede öne çıkanlar</td></tr>` + own.map(c => row(colorName(c), c)).join('') : ''}<tr class="grp"><td colspan="5">Ölçü renkleri</td></tr>${BASE.map(([n, ...c]) => row(n, c)).join('')}</tbody>`;
-    if (h !== shiftHtml) { shiftHtml = h; $('stab').innerHTML = h; }
-  }
-  function shiftText() {
-    const n = S.base === 'ref' ? 'Rec.709 referansı' : short(baseMon());
-    $('shiftlead').textContent = `Her kutunun sol yarısı ${n}, sağ yarısı o monitör. Sayı ΔE2000 farkıdır: 1’in altı gözle pek ayrılmaz, 2–4 yan yana bakınca, 4’ün üstü ilk bakışta görünür.` + (S.native ? '' : ' Kalibre kipte doygun renkler eşleşir; HX3110’un kaydırılmış beyazı ve küçük siyah farkları kalır.');
+    const l = M.light(params(byId(tab)), s);
+    $('psig').innerHTML = `<i style="background:rgb(${c})"></i>Sinyal RGB %${s.map(v => tr(v * 100, 1)).join(' / ')}`;
+    $('ptab').innerHTML = [['Camdan çıkan ışık', nit(l.Y) + ' nit'], ['Kusursuz Rec.709’da', nit(ideal) + ' nit'], ['Renk (xy)', l.xy.map(v => tr(v, 3)).join(' ')]].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');
   }
 
   // ---------- yan panel ----------
   const opt = (l, v, n) => l.map(x => `<option value="${x}"${String(x) === String(v) ? ' selected' : ''}>${n[x]}</option>`).join('');
   const sel = (id, t, l, v, n) => `<label class="sel"><span>${t}</span><select id="${id}">${opt(l, v, n)}</select></label>`;
   function panel() {
-    const m = byId(tab), h = S.host; let a;
-    if (m) {
-      const s = S.mon[m.id];
-      a = `<div><h2><small>${m.maker}</small>${m.name.replace('ColorEdge ', '')}</h2>
+    const m = byId(tab), h = S.host, s = S.mon[m.id], open = [...$('panel').querySelectorAll('details[open]')].map(d => d.id);
+    $('panel').innerHTML = `<h2><small>${m.maker}</small>${m.name.replace('ColorEdge ', '')}</h2>
         <div class="big"><div><b id="rW"></b>beyaz, nit</div><div><b id="rB"></b>siyah, nit</div></div>
-        <dl><dt>Panel</dt><dd>${m.panel}</dd><dt>Kontrast</dt><dd id="rC"></dd><dt>Siyaha gömülen sinyal</dt><dd id="rG"></dd><dt>Kare ortalaması (APL)</dt><dd id="rA"></dd><dt>Parlaklık sınırlayıcı</dt><dd id="rL"></dd></dl>
-        <div class="set">${S.native ? sel('gamutn', 'Renk uzayı', ['native'], 'native', NAMES.gamut) : sel('gamut', 'Renk uzayı', m.gamuts, s.gamut, NAMES.gamut)}${sel('eotf', 'EOTF', m.eotfs, s.eotf, NAMES.eotf)}${sel('white', 'Beyaz noktası', m.whites, s.white, NAMES.white)}
+        <div class="set">${sel('gamut', 'Renk uzayı', gamutsOf(m), s.gamut, NAMES.gamut)}${sel('eotf', 'EOTF', m.eotfs, s.eotf, NAMES.eotf)}${sel('white', 'Beyaz noktası', m.whites, s.white, NAMES.white)}
         ${m.due ? sel('due', 'Homojenlik düzeltme (DUE)', m.due.map(d => d.id), s.due, Object.fromEntries(m.due.map(d => [d.id, `${d.name}, ${tr(d.cr, 0)}:1`]))) : ''}
         <label class="sel"><span>Parlaklık <b id="lwv">${s.lw} nit</b></span><input id="lw" type="range" min="50" max="400" step="10" value="${s.lw}"></label></div>
-        ${S.native ? `<details><summary>Native renk noktaları${S.xy[m.id] ? ' (sizin ölçümünüz)' : ''}</summary><div class="xy">${['Kırmızı', 'Yeşil', 'Mavi'].map((n, i) => `<span>${n}</span>` + ['x', 'y'].map((a, j) => `<input id="xy${i}${j}" inputmode="decimal" aria-label="${n} ${a}" value="${tr(xyOf(m)[i][j], 4)}">`).join('')).join('')}</div>
+        ${s.gamut === 'native' ? `<p class="note">${m.native.text}</p><details id="dxy"><summary>Native renk noktaları${S.xy[m.id] ? ' (sizin ölçümünüz)' : ''}</summary><div class="xy">${['Kırmızı', 'Yeşil', 'Mavi'].map((n, i) => `<span>${n}</span>` + ['x', 'y'].map((a, j) => `<input id="xy${i}${j}" inputmode="decimal" aria-label="${n} ${a}" value="${tr(xyOf(m)[i][j], 4)}">`).join('')).join('')}</div>
         <p class="note" id="xynote">Kendi monitörünüzü bir kolorimetreyle ölçtüyseniz değerleri buraya yazın; simülasyon sizin cihazınıza göre çalışır.</p><button id="xyreset">Hazır değerlere dön</button></details>` : ''}
-        <button id="reset">Ayarları fabrikaya döndür</button></div>`;
-    } else {
-      a = `<div><h2>Dört monitör, gerçek boy oranında</h2><p class="note">${S.native ? 'Aynı görüntü, her panelin Native ayarında. Kalibrasyon yok; gördüğünüz fark panelin kendi rengi.' : 'Dördü de Rec.709’a kalibre. Doygun renkler eşleşir; HX3110 beyazda, CG2700X siyahta ayrılır.'}</p>
-        <dl><dt>${S.base === 'ref' ? 'Rec.709’dan' : toBase() + ' göre'} fark</dt><dd>ΔE</dd>${MONITORS.map(q => `<dt>${short(q)}</dt><dd data-de="${q.id}"></dd>`).join('')}</dl>
-        <h3>Birbirlerinden farkı</h3><p class="note">Görüntünüzde ortalama ΔE. Birine basın, ikisi bölünmüş ekranda açılsın.</p>
-        <div class="pairs">${PAIRS.map(([a, b]) => `<button data-pair="${a},${b}"><span>${short(byId(a))} – ${short(byId(b))}</span><b data-de="${a}-${b}"></b></button>`).join('')}</div><button id="resetall">Bütün ayarları fabrikaya döndür</button></div>`;
-    }
-    $('panel').innerHTML = a + `<div><h3>Sizin ekranınız</h3><div class="set">
+        <button id="reset">Rec.709 fabrika ayarına döndür</button>
+        <details id="dstate"><summary>Panelin durumu</summary><dl><dt>Panel</dt><dd>${m.panel}</dd><dt>Kontrast</dt><dd id="rC"></dd><dt>Siyaha gömülen sinyal</dt><dd id="rG"></dd><dt>Kare ortalaması (APL)</dt><dd id="rA"></dd><dt>Parlaklık sınırlayıcı</dt><dd id="rL"></dd></dl></details>
+        <details id="dhost"><summary>Sizin ekranınız</summary><div class="set">
       ${sel('hmode', 'Parlaklık eşleme', ['rel', 'abs'], h.mode, { rel: 'Göreli: beyaz = ekranınızın beyazı', abs: 'Mutlak: nit değerleri korunur' })}
       ${h.mode === 'abs' ? `<label class="sel"><span>Ekranınızın beyazı <b id="hnv">${h.nits} nit</b></span><input id="hn" type="range" min="80" max="1000" step="10" value="${h.nits}"></label>` : ''}
       ${sel('hcr', 'Kontrast', [0, 1000, 1500, 3000, 1000000], h.cr, { 0: 'Bilmiyorum', 1000: '1.000:1 (çoğu IPS)', 1500: '1.500:1', 3000: '3.000:1 (VA)', 1000000: 'OLED veya mini LED' })}
       ${sel('heotf', 'Eğri', ['srgb', '2.2', '2.4'], h.eotf, { srgb: 'sRGB, renk yönetimli', '2.2': 'Gamma 2.2', '2.4': 'Gamma 2.4' })}</div>
-      <p class="note">${R && R.p3 ? 'Ekranınız P3 alanını gösteriyor; panellerin taşan doygunluğunun çoğunu görebilirsiniz.' : 'Ekranınız sRGB olarak algılandı. Rec.709 dışına taşan renkler kırpılır; gerçek fark ekranda gördüğünüzden büyüktür, ΔE’ye bakın.'}</p><p class="note" id="see"></p><p class="note" id="dec"></p></div>`;
+      <p class="note">${p3 ? 'Ekranınız P3 alanını gösteriyor; Rec.709’un tamamını kapsar.' : 'Ekranınız sRGB olarak algılandı; Rec.709 için yeterli. Native veya daha geniş bir renk uzayı seçerseniz taşan renkler kırpılır.'}</p><p class="note" id="see"></p><p class="note" id="dec"></p></details>`;
+    for (const id of open) if ($(id)) $(id).open = true;
     const on = (id, f) => { const e = $(id); if (e) e.addEventListener('input', () => { f(e.value); touch(); tags(); sync(); }); };
-    for (const k of ['gamut', 'eotf', 'white', 'due']) on(k, v => { S.mon[tab][k] = v; });
+    for (const k of ['eotf', 'white', 'due']) on(k, v => { S.mon[tab][k] = v; });
+    on('gamut', v => { S.mon[tab].gamut = v; panel(); $('gamut').focus(); });
     on('lw', v => { S.mon[tab].lw = +v; $('lwv').textContent = v + ' nit'; });
     on('hmode', v => { S.host.mode = v; panel(); $('hmode').focus(); }); on('hn', v => { S.host.nits = +v; $('hnv').textContent = v + ' nit'; });
     on('hcr', v => { S.host.cr = +v; }); on('heotf', v => { S.host.eotf = v; });
-    if ($('reset')) $('reset').onclick = () => { S.mon[tab] = Object.assign({}, m.def); panel(); touch(); tags(); };
-    document.querySelectorAll('[data-pair]').forEach(e => { e.onclick = () => { const [a, b] = e.dataset.pair.split(','); S.base = b; S.wipe = true; save(); location.hash = a; }; });
-    if ($('resetall')) $('resetall').onclick = () => { MONITORS.forEach(q => { S.mon[q.id] = Object.assign({}, q.def); }); panel(); touch(); tags(); };
-    if (m && S.native) {
+    $('reset').onclick = () => { S.mon[tab] = Object.assign({}, m.def); panel(); touch(); tags(); };
+    if (s.gamut === 'native') {
       for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) $('xy' + i + j).addEventListener('change', () => {
         const q = [0, 1, 2].map(a => [0, 1].map(b => parseFloat($('xy' + a + b).value.replace(',', '.'))));
         if (!okXY(q)) { $('xynote').textContent = 'Bu üç nokta geçerli bir renk üçgeni oluşturmuyor. Değerler 0 ile 0,85 arasında olmalı.'; return; }
-        S.xy[m.id] = q; $('xynote').textContent = 'Simülasyon bu değerlerle çalışıyor.'; shiftDirty = true; touch(); sync();
+        S.xy[m.id] = q; $('xynote').textContent = 'Simülasyon bu değerlerle çalışıyor.'; touch(); sync();
       });
-      $('xyreset').onclick = () => { delete S.xy[m.id]; shiftDirty = true; panel(); touch(); };
+      $('xyreset').onclick = () => { delete S.xy[m.id]; panel(); touch(); };
     }
     sync(); decodeLine(); tags();
   }
   function readouts(p) {
-    if (!$('rW')) return;
     $('rW').textContent = nit(p.Lw * p.abl + p.refl); $('rB').textContent = nit(p.Lb * p.abl + p.refl);
     $('rC').textContent = tr(Math.round((p.Lw * p.abl + p.refl) / (p.Lb * p.abl + p.refl)), 0) + ':1';
     $('rG').textContent = 'ilk %' + tr(100 * M.buried(p.Lw, p.Lb + p.refl), 1); $('rA').textContent = '%' + tr(apl, 0);
@@ -326,11 +258,11 @@
     l.textContent = !m.abl ? 'yok' : p.abl < 1 ? `%${tr((1 - p.abl) * 100, 0)} kısıyor` : `boşta (sınır ${nit(M.ablLimit(m, apl))} nit)`;
   }
   function sync() {
-    const m = byId(tab) || byId('cg2700x'), p = params(m); readouts(p); chart();
+    const m = byId(tab), p = params(m); readouts(p); chart();
     const cr = +S.host.cr, mine = 1 / cr, his = p.Lb / p.Lw, n = short(m);
-    $('see').textContent = !cr ? 'Kontrastı seçerseniz oynatıcı ekranınızın kendi siyahını hesaptan düşer ve hangi farkı görebileceğinizi söyler.'
-      : his > mine ? `Ekranınız ${n} siyahından daha koyuya inebiliyor. Siyah tabanını olduğu gibi görürsünüz.`
-        : `Ekranınızın siyahı ${n} siyahından yaklaşık ${tr(mine / his, mine / his < 10 ? 1 : 0)} kat açık. Farkı gözle değil, gölge yükseltme ve piksel ölçerle okuyun.`;
+    $('see').textContent = !cr ? 'Kontrastı seçerseniz oynatıcı ekranınızın kendi siyahını hesaptan düşer.'
+      : his > mine ? `Ekranınız ${n} siyahından daha koyuya inebiliyor; siyahı olduğu gibi görürsünüz.`
+        : `Ekranınızın siyahı ${n} siyahından yaklaşık ${tr(mine / his, mine / his < 10 ? 1 : 0)} kat açık. En koyu tonlar burada gerçek monitördekinden açık görünür.`;
   }
 
   // ---------- tarayıcının video çözme denetimi ----------
@@ -362,26 +294,13 @@
 
   // ---------- monitör bölümü ----------
   const link = k => `<a href="${SRC[k][1]}">${SRC[k][0]}</a>`;
-  const CH = '<div class="chart"><h3>Siyaha yakın sinyalde camdan çıkan ışık</h3><p>Yatay: sinyal %. Dikey: nit, logaritmik. Bu bölümdeki ayarlarla.</p><svg id="svg" role="img" aria-label="Dört monitörün yüzde 0 ile 10 sinyal arasında verdiği ışık"></svg><div id="tip" hidden></div><details><summary>Tablo olarak göster</summary><div class="scroll"><table class="n" id="ctab"></table></div></details></div>';
   function about() {
     const m = byId(tab);
-    shiftText();
-    if (m) $('about').innerHTML = `${S.native ? `<h2>${short(m)}, kendi renginde</h2><p class="lead">${m.native.text}</p>` : `<h2>${short(m)}, SDR Rec.709’da</h2><p class="lead">${m.lead}</p>`}
-      <div class="two"><div>${S.native ? `<p class="pt"><b>Rec.709’a ayarlandığında</b>${m.lead}</p>` : ''}${m.points.map(([a, b]) => `<p class="pt"><b>${a}</b>${b}</p>`).join('')}</div>${CH}</div>
-      <div class="spec"><h3>Teknik veriler ve kaynakları</h3><table><thead><tr><th>Özellik</th><th>Değer</th><th>Dayanak</th></tr></thead><tbody>${m.spec.map(([a, b, k, s]) => `<tr><td>${a}</td><td>${b}</td><td><span class="k ${k}">${NAMES.kind[k]}</span> ${link(s)}</td></tr>`).join('')}</tbody></table>
-      <p class="note">Üreticilerin sayfaları arama dizini üzerinden okundu. Satın alma veya teslim kararı vermeden önce bağlantılardaki güncel belgeyi açın.</p></div>`;
-    else {
-      const row = (t, f) => `<tr><th class="name">${t}</th>${MONITORS.map(q => `<td>${f(q)}</td>`).join('')}</tr>`, sp = (q, ...k) => { const s = q.spec.find(x => k.includes(x[0])); return s ? s[1] : 'yayımlanmamış'; };
-      $('about').innerHTML = (S.native ? `<h2>Kendi renginde Rec.709’dan en çok CG2700X ayrılır</h2>
-        <p class="lead">Aynı sinyal, dört panelin Native ayarında farklı doygunluk ve tonla çıkar. Fark en çok doygun renklerde ve tendedir. HX3110 ile CG1 için aynı ana renkler (DCI-P3) kabul edildi; ikisini Sony’nin kaydırdığı D65 beyazı ayırır. Bu fark beyazda ve açık grilerde en büyüktür, doygun renklerde kaybolur.</p>
-        <div class="four">${MONITORS.map(q => `<p><b>${short(q)}.</b> ${q.native.text}</p>`).join('')}</div>` : '') + `<h2>Rec.709’a ayarlandığında HX3110 beyazda, CG2700X siyahta ayrılır</h2>
-        <p class="lead">Dördü de Rec.709’u tam kapsar ve fabrika ayarında 100 nit, D65, gamma 2.4 hedefler; doygun renkler bu yüzden aynı çıkar. Sony yalnız D65’i kaydırılmış bir noktada tutar. Kalan fark siyah tabanı, tam parlak karede parlaklığın düşüp düşmediği ve kadrajdır.</p>
-        <div class="two">${CH}<div class="spec" style="margin:0"><h3>Dayanağı en zayıf değerler</h3>
-        <p class="pt"><b>Native renk noktaları</b>Yalnız CG2700X’inki kendi cihaz verisinden. XMP310 için aynı boyda QD-OLED kullanan modeller, HX3110 ile CG1 için DCI-P3 kabul edildi.</p>
-        <p class="pt"><b>XMP310 beyazı</b>FSI fabrika beyazının xy değerini yayımlamıyor; standart D65 kabul edildi.</p><p class="pt"><b>HX3110 siyahı</b>Sony kontrast oranı yayımlamıyor; önceki modelin değeri kullanıldı.</p><p class="pt"><b>CG1 fabrika ayarı</b>CG1 kılavuzuna ulaşılamadı; 100 nit, D65 ve 2.4 kardeş model CG2700S’in kılavuzundan geliyor.</p><p class="pt"><b>Yansıma</b>Yalnız FSI yayımlıyor (%1,1). Yapay fark yaratmamak için dördünde de aynı değer kullanılıyor.</p></div></div>
-        <div class="spec cmpw"><h3>Yan yana</h3><div class="scroll"><table class="cmp"><thead><tr><th></th>${MONITORS.map(q => `<th>${q.maker}<br>${short(q)}</th>`).join('')}</tr></thead><tbody>
-        ${row('Panel', q => q.panel)}${row('Boyut', q => tr(q.diag, 1) + ' inç')}${row('Çözünürlük', q => q.px.join(' × '))}${row('Tepe parlaklık', q => sp(q, 'Tepe parlaklık', 'Parlaklık'))}${row('100 nit’te siyah', q => nit(M.blackOf(q, q.def)) + ' nit' + (q.black.guess ? ' (varsayım)' : ''))}${row('Tam beyazda sınır', q => q.abl ? nit(q.abl.full) + ' nit' : 'yok (ABL yok)')}${row('Native renk noktaları', q => q.native.xy.map((c, i) => 'KYM'[i] + ' ' + c.map(v => tr(v, 3)).join(' ')).join('<br>') + (q.spec.find(x => x[0].startsWith('Native renk'))[2] === 'v' ? '<br>(kabul)' : ''))}${row('Rec.709 hedefi', () => '100 nit, D65, gamma 2.4')}${row('D65 beyazı (xy)', q => M.WHITES[q.def.white].map(v => tr(v, 4)).join(' ') + (q.def.white === 'D65S' ? ' (Sony ofseti)' : q.id === 'xmp310' ? ' (kabul)' : ''))}${row('UHD görüntüde yan boşluk', q => q.px[0] > 3840 ? '128 + 128 piksel' : 'yok')}${row('Kendi araçları', q => sp(q, 'Kendi araçları'))}</tbody></table></div></div>`;
-    }
+    $('about').innerHTML = `<h2>Görüntünüz ${nick(m)}’${{ cg1: 'de', cg2700x: 'te' }[m.id] || 'da'} nasıl görünür</h2><p class="lead">${m.lead}</p>
+      <div class="two"><div>${m.points.map(([a, b]) => `<p class="pt"><b>${a}</b>${b}</p>`).join('')}</div>
+      <div class="chart"><h3>Siyaha yakın sinyalde camdan çıkan ışık</h3><p>Yatay: sinyal %. Dikey: nit, logaritmik. Bu bölümdeki ayarlarla.</p><svg id="svg" role="img" aria-label="${short(m)} monitörünün yüzde 0 ile 10 sinyal arasında verdiği ışık"></svg><div id="tip" hidden></div><details><summary>Tablo olarak göster</summary><table class="n" id="ctab"></table></details></div></div>
+      <details class="spec"><summary>Teknik veriler ve kaynakları</summary><table><thead><tr><th>Özellik</th><th>Değer</th><th>Dayanak</th></tr></thead><tbody>${m.spec.map(([a, b, k, s]) => `<tr><td>${a}</td><td>${b}</td><td><span class="k ${k}">${NAMES.kind[k]}</span> ${link(s)}</td></tr>`).join('')}</tbody></table>
+      <p class="note">Üreticilerin sayfaları arama dizini üzerinden okundu. Satın alma veya teslim kararı vermeden önce bağlantılardaki güncel belgeyi açın.</p></details>`;
     chart();
   }
 
@@ -390,30 +309,27 @@
     const svg = $('svg'); if (!svg) return;
     const W = svg.clientWidth, H = svg.clientHeight, L = 58, Rr = 14, T = 10, B = 34, X = v => L + v / .1 * (W - L - Rr), lo = -4, hi = 0, Y = n => T + (hi - Math.max(lo, Math.log10(n))) / (hi - lo) * (H - T - B);
     if (W < 50) return;
-    const ps = MONITORS.map(m => ({ m, p: params(m) })), f = (p, v) => M.eotf(p.e, v) * p.abl + p.refl, ideal = v => 100 * Math.pow(v, 2.4);
+    const m = byId(tab), p = params(m), f = v => M.eotf(p.e, v) * p.abl + p.refl, ideal = v => 100 * Math.pow(v, 2.4);
     const path = (g, a) => { let d = ''; for (let i = a || 0; i <= 100; i++) d += (d ? 'L' : 'M') + X(i / 1000).toFixed(1) + ' ' + Y(Math.min(1, g(i / 1000))).toFixed(1); return d; };
     let s = '';
     for (const [n, t] of [[1, '1'], [.1, '0,1'], [.01, '0,01'], [.001, '0,001'], [.0001, '0,0001']]) s += `<line x1="${L}" x2="${W - Rr}" y1="${Y(n)}" y2="${Y(n)}" stroke="#333"/><text x="${L - 8}" y="${Y(n) + 5}" text-anchor="end">${t}</text>`;
     for (const v of [0, .02, .04, .06, .08, .1]) s += `<text x="${X(v)}" y="${H - 8}" text-anchor="${v ? v === .1 ? 'end' : 'middle' : 'start'}">%${v * 100}</text>`;
     s += `<path d="${path(ideal, 4)}" fill="none" stroke="#ababab" stroke-width="1.5" stroke-dasharray="6 4"/>`;
-    const act = byId(tab); for (const { m, p } of [...ps].sort((a, b) => (a.m === act) - (b.m === act))) s += `<path d="${path(v => f(p, v))}" fill="none" stroke="${!act || m === act ? '#fff' : '#7d7d7d'}" stroke-width="${m === act ? 2.5 : 2}" stroke-linejoin="round"/>`;
-    const cg = f(ps[2].p, .004), on = q => !act || q === act ? ' class="a"' : '';
-    s += `<text x="${L + 8}" y="${Y(cg) - 9}"${on(byId('cg2700x'))}>CG2700X</text><text x="${X(.019)}" y="${Y(.0019)}"${act && act.id !== 'cg2700x' ? ' class="a"' : !act ? ' class="a"' : ''}>HX3110, CG1, XMP310</text>`;
-    s += `<text x="${W - Rr}" y="${Y(.00022)}" text-anchor="end">kesikli: kusursuz 2.4, sıfır siyah</text><line id="cur" y1="${T}" y2="${H - B}" stroke="#ddd" hidden/><rect id="hit" x="${L}" y="${T}" width="${W - L - Rr}" height="${H - T - B}" fill="transparent"/>`;
+    s += `<path d="${path(f)}" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>`;
+    s += `<text x="${W - Rr}" y="${Y(.00022)}" text-anchor="end">düz: ${nick(m)}, kesikli: kusursuz 2.4</text><line id="cur" y1="${T}" y2="${H - B}" stroke="#ddd" hidden/><rect id="hit" x="${L}" y="${T}" width="${W - L - Rr}" height="${H - T - B}" fill="transparent"/>`;
     svg.innerHTML = s;
     const tip = $('tip'), cur = $('cur');
     $('hit').onpointermove = e => {
       const r = svg.getBoundingClientRect(), v = Math.round(Math.min(.1, Math.max(0, (e.clientX - r.left - L) / (W - L - Rr) * .1)) * 1000) / 1000;
       cur.removeAttribute('hidden'); cur.setAttribute('x1', X(v)); cur.setAttribute('x2', X(v)); tip.hidden = false;
-      tip.innerHTML = `<b>Sinyal %${tr(v * 100, 1)}</b><br>` + ps.map(q => `${short(q.m)}: ${nit(f(q.p, v))} nit`).join('<br>') + `<br>Kusursuz 2.4: ${nit(ideal(v))} nit`;
+      tip.innerHTML = `<b>Sinyal %${tr(v * 100, 1)}</b><br>${nick(m)}: ${nit(f(v))} nit<br>Kusursuz 2.4: ${nit(ideal(v))} nit`;
       const tx = X(v) + 14; tip.style.left = (tx + tip.offsetWidth > W ? X(v) - tip.offsetWidth - 14 : tx) + 'px'; tip.style.top = svg.offsetTop + 14 + 'px';
     };
     $('hit').onpointerleave = () => { tip.hidden = true; cur.setAttribute('hidden', ''); };
-    $('ctab').innerHTML = `<thead><tr><th>Sinyal</th>${ps.map(q => `<th>${short(q.m)}</th>`).join('')}<th>Kusursuz 2.4</th></tr></thead><tbody>${[0, .01, .02, .03, .05, .1].map(v => `<tr><td>%${v * 100}</td>${ps.map(q => `<td>${nit(f(q.p, v))}</td>`).join('')}<td>${nit(ideal(v))}</td></tr>`).join('')}</tbody>`;
+    $('ctab').innerHTML = `<thead><tr><th>Sinyal</th><th>${nick(m)}, nit</th><th>Kusursuz 2.4, nit</th></tr></thead><tbody>${[0, .01, .02, .03, .05, .1].map(v => `<tr><td>%${v * 100}</td><td>${nit(f(v))}</td><td>${nit(ideal(v))}</td></tr>`).join('')}</tbody>`;
   }
 
   // ---------- arayüz ----------
-  const HEAT = [['#1c1c1c', '1 altı, ayrılmaz'], ['#4a2b17', '1–2'], ['#8a4512', '2–4'], ['#d16b0f', '4–6'], ['#ffad3d', '6–9'], ['#ffedbf', '9 üstü']];
   const ZONES = [['#1a1a1f', '0,01 altı'], ['#5c299e', '0,01–0,05'], ['#2140d9', '0,05–0,2'], ['#0d8ccc', '0,2–1'], ['#1a8059', '1–5'], ['#595959', '5–15'], ['#8c8c8c', '15–35'], ['#c7c7c7', '35–60'], ['#f2d940', '60–90'], ['#e63826', '90 üstü']];
   function ui() {
     const vid = src.kind === 'vid', an = src.kind === 'pat' && src.p && src.p.anim, run = vid ? !video.paused : an && playing;
@@ -423,20 +339,17 @@
     document.querySelectorAll('.vid').forEach(e => { e.hidden = !vid; });
     $('dur').textContent = vid && isFinite(video.duration) ? tc(video.duration, fps()) : '';
     $('gainv').textContent = S.gain ? `+${S.gain} durak` : '0 durak'; $('luxv').textContent = S.lux + ' lüks';
-    $('ampv').textContent = S.amp === 1 ? '1×, gerçek' : tr(S.amp, 1) + '×'; $('mnat').setAttribute('aria-pressed', S.native); $('mcal').setAttribute('aria-pressed', !S.native); $('cmpwrap').setAttribute('aria-pressed', S.wipe);
-    $('legend').hidden = !S.view; if (S.view) $('legend').innerHTML = (S.view === 3 ? HEAT : ZONES).map(([c, t]) => `<span style="--c:${c}">${t}</span>`).join('') + `<span style="--c:transparent">${S.view === 3 ? 'birim: ΔE2000, ' + (S.base === 'ref' ? 'Rec.709 referansına' : toBase() + '') + ' göre' : 'birim: nit'}</span>`;
-    const b = []; if (!S.view && S.amp !== 1) b.push(`Renk farkı ${tr(S.amp, 1)} kat büyütüldü`); if (!S.view && S.gain) b.push(`Gölgeler +${S.gain} durak açıldı`); if (b.length) b.push('Monitör gerçekte böyle görünmez');
-    $('fsicon').setAttribute('d', $('playicon').getAttribute('d')); $('fsplay').hidden = !vid && !an; $('fswipe').hidden = tab === QUAD; $('fswipe').setAttribute('aria-pressed', S.wipe);
-    const note = S.view === 3 ? ['Renk farkı haritası: koyu yer aynı, açık yer farklı'] : S.view === 1 ? ['Işık haritası'] : b; $('fsnote').textContent = note.join('. '); $('fsnote').hidden = !note.length;
-    $('badge').textContent = b.join('. '); $('badge').hidden = !b.length;
+    $('legend').hidden = !S.view; if (S.view) $('legend').innerHTML = ZONES.map(([c, t]) => `<span style="--c:${c}">${t}</span>`).join('') + '<span style="--c:transparent">birim: nit</span>';
+    const b = []; if (S.view) b.push('ışık haritası'); if (S.chan) b.push($('chan').selectedOptions[0].textContent.toLocaleLowerCase('tr-TR')); if (S.gain) b.push(`gölge +${S.gain} durak`); if (S.lux) b.push(`oda ışığı ${S.lux} lüks`); if (S.zoom > 1) b.push(`yakınlaştırma ${S.zoom}×`); if (S.mark) b.push('işaretleyici'); if (S.range !== 'auto') b.push('sinyal aralığı');
+    const note = b.length ? 'Araç açık: ' + b.join(', ') : ''; $('fsnote').textContent = $('badge').firstChild.textContent = note; $('fsnote').hidden = $('badge').hidden = !note;
+    $('fsicon').setAttribute('d', $('playicon').getAttribute('d')); $('fsplay').hidden = !vid && !an; $('stage').classList.toggle('meas', measuring());
     layout();
   }
   function route() {
-    const h = location.hash.slice(1), old = tab; tab = byId(h) ? h : QUAD;
-    $('tabs').innerHTML = [[QUAD, 'Dördü yan yana']].concat(MONITORS.map(m => [m.id, (m.id === 'xmp310' ? 'FSI' : m.maker) + ' ' + short(m)])).map(([i, n]) => `<a href="#${i}"${i === tab ? ' aria-current="page"' : ''}>${n}</a>`).join('');
-    shiftDirty = true; const nav = $('tabs'), cur = nav.querySelector('[aria-current]'); nav.scrollLeft = cur.offsetLeft - nav.offsetLeft - 40;
-    $('cmpwrap').hidden = tab === QUAD; $('base').value = S.base;
-    $('fstabs').innerHTML = [[QUAD, 'Dördü']].concat(MONITORS.map(m => [m.id, short(m).replace('BVM-', '')])).map(([i, n]) => `<button data-tab="${i}" aria-pressed="${i === tab}">${n}</button>`).join('');
+    const h = location.hash.slice(1), old = tab; tab = byId(h) ? h : MONITORS[0].id;
+    $('tabs').innerHTML = MONITORS.map(m => `<a href="#${m.id}"${m.id === tab ? ' aria-current="page"' : ''}><small>${maker(m)}</small> ${nick(m)}</a>`).join('');
+    $('fstabs').innerHTML = MONITORS.map(m => `<button data-tab="${m.id}" aria-pressed="${m.id === tab}">${nick(m)}</button>`).join('');
+    if (fs) bar(true);
     panel(); about(); ui(); dirty = scopeDirty = true; if (old !== tab && !fs) scrollTo(0, 0);
   }
 
@@ -469,7 +382,7 @@
   $('full').onclick = $('fsopen').onclick = goFull; $('fsclose').onclick = () => setFull(false);
   let hadNative = false; for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { const on = !!nativeOn(); if (hadNative && !on && fs) setFull(false); hadNative = on; layout(); });
   $('fsplay').onclick = togglePlay; $('fsseek').oninput = e => { if (video.duration) video.currentTime = e.target.value / 1000 * video.duration; };
-  $('fswipe').onclick = () => { S.wipe = !S.wipe; ui(); touch(); }; $('fstabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) location.hash = b.dataset.tab; };
+  $('fstabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) location.hash = b.dataset.tab; };
   for (const n of ['pointerdown', 'input', 'click']) $('fsbar').addEventListener(n, () => bar(true));
   const side = matchMedia('(orientation: landscape) and (max-height: 500px)');
   const turned = () => {                                      // telefonu yan çevirmek tam ekranı açar, geri çevirmek kapatır
@@ -478,32 +391,24 @@
   };
   side.addEventListener('change', turned); addEventListener('resize', () => { if (fs) layout(); });
   const bind = (id, k, num) => { const e = $(id); e.value = S[k]; e.addEventListener('input', () => { S[k] = num ? +e.value : e.value; if (id === 'lux') { tags(); sync(); } ui(); touch(); }); };
-  bind('chan', 'chan', 1); bind('gain', 'gain', 1); bind('lux', 'lux', 1); bind('zoom', 'zoom', 1); bind('mark', 'mark'); bind('range', 'range'); bind('wmode', 'wmode'); bind('view', 'view', 1); bind('amp', 'amp', 1);
-  $('base').innerHTML = '<option value="ref">Rec.709 referansı</option>' + MONITORS.map(m => `<option value="${m.id}">${short(m)}</option>`).join('');
-  $('base').addEventListener('input', e => { S.base = e.target.value; panel(); shiftText(); ui(); touch(); });
-  $('cmpwrap').onclick = () => { S.wipe = !S.wipe; ui(); touch(); };
-  const kind = n => { S.native = n; panel(); about(); ui(); touch(); }; $('mnat').onclick = () => kind(true); $('mcal').onclick = () => kind(false);
-
-  // Bölme çizgisi
-  const wp = $('wipe'), setSplit = v => { S.split = Math.min(1, Math.max(0, v)); overlay(); touch(); };
-  wp.onpointerdown = e => { wp.setPointerCapture(e.pointerId); wp.onpointermove = q => setSplit((loc(q)[0] - cells[0].x) / cells[0].w); };
-  wp.onpointerup = wp.onpointercancel = () => { wp.onpointermove = null; };
-  wp.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); setSplit(S.split + d); } };
+  bind('chan', 'chan', 1); bind('gain', 'gain', 1); bind('lux', 'lux', 1); bind('zoom', 'zoom', 1); bind('mark', 'mark'); bind('range', 'range'); bind('wmode', 'wmode'); bind('view', 'view', 1);
+  $('plain').onclick = () => { Object.assign(S, TOOLS); for (const k in TOOLS) $(k).value = S[k]; tags(); sync(); ui(); touch(); };
+  $('tools').ontoggle = () => { ui(); touch(); };
 
   // Ölçer ve kaydırma
-  const uvOf = e => { const t = e.target.closest('.scr'); if (!t) return null; const c = cells[+t.dataset.i], [x, y] = loc(e), z = zoomRect(), u = ((x - c.x) / c.w - c.img[0]) / c.img[2], v = ((y - c.y) / c.h - c.img[1]) / c.img[3]; return u < 0 || v < 0 || u > 1 || v > 1 ? null : [z[0] + u * z[2], z[1] + v * z[3], c.w * c.img[2], c.h * c.img[3]]; };
+  const uvOf = e => { const t = e.target.closest('.scr'); if (!t) return null; const c = cell, [x, y] = loc(e), z = zoomRect(), u = ((x - c.x) / c.w - c.img[0]) / c.img[2], v = ((y - c.y) / c.h - c.img[1]) / c.img[3]; return u < 0 || v < 0 || u > 1 || v > 1 ? null : [z[0] + u * z[2], z[1] + v * z[3], c.w * c.img[2], c.h * c.img[3]]; };
   let drag = null, panned = false;
   $('cells').addEventListener('pointerdown', e => { const p = uvOf(e), [x, y] = loc(e); if (p) drag = { x, y, cx: zoomRect()[0] + .5 / S.zoom, cy: zoomRect()[1] + .5 / S.zoom, p, moved: false }; });
   addEventListener('pointermove', e => {
     const [x, y] = drag ? loc(e) : [0, 0];
     if (drag && S.zoom > 1 && (drag.moved || Math.hypot(x - drag.x, y - drag.y) > 4)) { drag.moved = true; S.cx = drag.cx - (x - drag.x) / drag.p[2] / S.zoom; S.cy = drag.cy - (y - drag.y) / drag.p[3] / S.zoom; overlay(); touch(); return; }
-    if (e.target.closest && e.target.closest('.scr')) { const p = uvOf(e); if (p) probe(p); }
+    if (measuring() && e.target.closest && e.target.closest('.scr')) { const p = uvOf(e); if (p) probe(p); }
   });
-  addEventListener('pointerup', () => { panned = !!drag && drag.moved; if (drag && !drag.moved && !fs) { S.pin = [drag.p[0], drag.p[1]]; overlay(); touch(); } drag = null; });
+  addEventListener('pointerup', () => { panned = !!drag && drag.moved; if (drag && !drag.moved && measuring()) { S.pin = [drag.p[0], drag.p[1]]; overlay(); touch(); } drag = null; });
 
   // Sürükle bırak
   const st = $('stage');
-  st.addEventListener('click', e => { if (fs && !panned && !e.target.closest('button,input,#wipe,#fsbar')) bar($('fsbar').hidden); });
+  st.addEventListener('click', e => { if (fs && !panned && !e.target.closest('button,input,#fsbar')) bar($('fsbar').hidden); });
   for (const n of ['dragenter', 'dragover']) document.addEventListener(n, e => { e.preventDefault(); st.classList.add('drop'); });
   document.addEventListener('dragleave', e => { if (!e.relatedTarget) st.classList.remove('drop'); });
   document.addEventListener('drop', e => { e.preventDefault(); st.classList.remove('drop'); openFile(e.dataTransfer.files[0]); });
@@ -511,10 +416,10 @@
   addEventListener('keydown', e => {
     if (e.key === 'Escape' && fs) return setFull(false);
     if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-    const k = e.key, m = '12345'.indexOf(k);
+    const k = e.key, m = '1234'.indexOf(k);
     if (k === ' ' && !/BUTTON|SUMMARY|A/.test(e.target.tagName)) togglePlay(); else if (k === 'ArrowLeft') step(-1); else if (k === 'ArrowRight') step(1);
-    else if (/^j$/i.test(k)) jump(-5); else if (/^k$/i.test(k)) togglePlay(); else if (/^l$/i.test(k)) jump(5); else if (/^f$/i.test(k)) goFull(); else if (/^n$/i.test(k)) kind(!S.native);
-    else if (m >= 0) location.hash = m < 4 ? MONITORS[m].id : QUAD; else return;
+    else if (/^j$/i.test(k)) jump(-5); else if (/^k$/i.test(k)) togglePlay(); else if (/^l$/i.test(k)) jump(5); else if (/^f$/i.test(k)) goFull();
+    else if (m >= 0) location.hash = MONITORS[m].id; else return;
     e.preventDefault();
   });
 
@@ -543,5 +448,5 @@
   const ro = new ResizeObserver(() => { layout(); chart(); scopeDirty = true; }); ro.observe(st);
   src.p = PATTERNS.find(p => p.id === S.pat) || PATTERNS[0];
   route(); pattern(S.pat); turned(); requestAnimationFrame(loop);
-  MP.app = { get S() { return S; }, get stats() { return stats; }, kind, get R() { return R; }, get cells() { return cells; }, get src() { return src; }, video, params, render, layout, get full() { return fs; }, get rot() { return rot; }, openFile, pattern, touch, env, get size() { return size; }, get fps() { return fpsAuto; } };
+  MP.app = { get S() { return S; }, get R() { return R; }, get cell() { return cell; }, get src() { return src; }, video, params, render, layout, get full() { return fs; }, get rot() { return rot; }, openFile, pattern, touch, env, get size() { return size; }, get fps() { return fpsAuto; } };
 })();

@@ -46,15 +46,14 @@ test('mutlak kipte nit korunur, D93 beyazı kırpılmaz', () => {
   const m = { ...mon('hx3110'), def: { ...mon('hx3110').def, white: 'D65' } };
   near(M.srgbDec(M.host(M.setup(m, m.def, { ...env, mode: 'abs', nits: 400 }, 0), [1, 1, 1])[1]), 0.25, 1e-4);
   const h = M.host(M.setup(m, { ...m.def, white: 'D93S' }, env, 0), [1, 1, 1]); near(Math.max(...h), 1, 1e-6); assert.ok(h[0] < h[2]);
+  const s = mon('hx3110'), e = { ...env, mode: 'abs', nits: 400, head: 1.2 }, l = M.host(M.setup(s, s.def, e, 0), [1, 1, 1]).map(M.srgbDec);
+  near(.2126 * l[0] + .7152 * l[1] + .0722 * l[2], .25, 1e-3, 'yer varken tepe payı nit değerini düşürmez');
 });
-test('CIEDE2000 yayımlanmış test çiftleriyle aynı (Sharma ve ark.)', () => {
-  for (const [a, b, d] of [[[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425], [[50, 2.5, 0], [50, 0, -2.5], 4.3065], [[50, 2.5, 0], [73, 25, -18], 27.1492], [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644], [[2.0776, .0795, -1.135], [.9033, -.0636, -.5514], .9082]]) near(M.dE2000(a, b), d, 1e-4);
-});
-test('native kip: standart D65’te beyaz ve gri değişmez, doygun renk ve ten kayar; kalibre kipte renkler eşleşir', () => {
-  for (const m of MONITORS.map(m => ({ ...m, def: { ...m.def, white: 'D65' } }))) {
-    const n = M.setup(m, { ...m.def, gamut: 'native' }, env, 0), c = M.setup(m, m.def, env, 0);
-    near(M.light(n, [1, 1, 1]).xy[0], .3127, 1e-6); assert.ok(M.deltaE(n, [.5, .5, .5]) < .1);
-    assert.ok(M.deltaE(n, [0, 1, 0]) > 5 && M.deltaE(n, [.78, .58, .47]) > 2, m.id); assert.ok(M.deltaE(c, [0, 1, 0]) < .3 && M.deltaE(c, [.78, .58, .47]) < .3, m.id);
+test('native: beyaz yerinde kalır, renkler panelin kendi noktalarına gider; Rec.709 ayarında hepsi hedefte', () => {
+  for (const m of MONITORS) {
+    const n = M.setup(m, { ...m.def, gamut: 'native' }, env, 0), c = M.setup(m, m.def, env, 0), w = M.WHITES[m.def.white];
+    for (const p of [n, c]) M.light(p, [1, 1, 1]).xy.forEach((x, i) => near(x, w[i], 1e-6));
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]].forEach((v, k) => { M.light(n, v).xy.forEach((x, i) => near(x, m.native.xy[k][i], 2e-2, m.id)); M.light(c, v).xy.forEach((x, i) => near(x, M.PRIMARIES['709'][k][i], 3e-3, m.id)); });
   }
 });
 test('native renk noktaları üreticinin kapsama iddialarıyla tutarlı', () => {
@@ -64,22 +63,13 @@ test('native renk noktaları üreticinin kapsama iddialarıyla tutarlı', () => 
   const cg = mon('cg2700x').native.xy, q = mon('xmp310').native.xy;
   near(cover(M.PRIMARIES.p3, cg), 98, 1, 'EIZO: P3 %98'); near(cover(M.PRIMARIES.adobe, cg), 99, 1.1, 'EIZO: Adobe RGB %99'); assert.ok(cover(M.PRIMARIES['2020'].map(uv), q.map(uv)) > 80, 'FSI: BT.2020 %80 üstü');
 });
-test('HX3110 ile CG1: fark Sony ofsetinden gelir, beyazda en büyük, saf kırmızıda yok; ofset kapanınca biter', () => {
-  for (const gamut of ['709', 'native']) {
-    const cg = M.setup(mon('cg1'), { ...mon('cg1').def, gamut }, env, 0), so = white => M.setup(mon('hx3110'), { ...mon('hx3110').def, gamut, white }, env, 0, cg), f = so('D65S');
-    near(M.deltaE(f, [1, 1, 1]), 5.7, .1); assert.ok(M.deltaE(f, [.5, .5, .5]) > 3 && M.deltaE(f, [.78, .58, .47]) > 1.5); assert.ok(M.deltaE(f, [1, 0, 0]) < .1);
-    const a = M.monLab(f, [1, 1, 1]), b = M.monLab(cg, [1, 1, 1]); assert.ok(a[2] < b[2] && a[1] > b[1], 'Sony daha mavi ve macenta');
-    for (const w of ['D65', 'D60', 'D50', 'D93']) { near(M.WHITES[w + 'S'][0], M.WHITES[w][0] - .006, 1e-9); near(M.WHITES[w + 'S'][1], M.WHITES[w][1] - .011, 1e-9); }
-    assert.ok(M.deltaE(so('D65R'), [1, 1, 1]) < 5); assert.ok(M.deltaE(so('D65'), [1, 1, 1]) < .01);
-  }
+test('Sony ofseti D60, D50 ve D93’te de aynı; ofsetli beyaz standart D65’ten daha mavi', () => {
+  for (const w of ['D65', 'D60', 'D50', 'D93']) { near(M.WHITES[w + 'S'][0], M.WHITES[w][0] - .006, 1e-9); near(M.WHITES[w + 'S'][1], M.WHITES[w][1] - .011, 1e-9); }
+  const h = M.host(M.setup(mon('hx3110'), mon('hx3110').def, env, 0), [1, 1, 1]); assert.ok(h[2] > h[0] && h[0] > h[1], String(h));
 });
 test('ortak tepe payı: ofsetli beyaz kırpılmaz ve ekranların parlaklık oranı korunur', () => {
   const s = mon('hx3110'), c = mon('cg1'), head = M.peakOf(s, s.def, false), e = { ...env, head }, Y = p => { const l = M.host(p, [1, 1, 1]).map(M.srgbDec); return .2126 * l[0] + .7152 * l[1] + .0722 * l[2]; };
   assert.ok(head > 1.05); near(Math.max(...M.host(M.setup(s, s.def, e, 0), [1, 1, 1])), 1, 1e-6); near(Y(M.setup(s, s.def, e, 0)), Y(M.setup(c, c.def, e, 0)), 1e-3);
-});
-test('farkı büyütme: 1× gerçek görüntüdür, referansın kendisi değişmez', () => {
-  const m = mon('cg2700x'), s = { ...m.def, gamut: 'native' }, c = [.5, .4, .35], a = M.host(M.setup(m, s, env, 0), c), b = M.host(M.setup(m, s, { ...env, amp: 3 }, 0), c), r = M.host(M.setup(M.REF, M.REF.def, env, 0), c);
-  assert.ok(Math.abs(b[0] - r[0]) > 2 * Math.abs(a[0] - r[0])); M.host(M.setup(M.REF, M.REF.def, { ...env, amp: 5 }, 0), c).forEach((x, i) => near(x, r[i], 1e-9));
 });
 test('kare hızı: milisaniyeye yuvarlanmış zamanlar ve atlanan karelerle de doğru', () => {
   const ms = t => Math.round(t * 1000) / 1000, run = (f, skip) => { const d = []; let p = 0; for (let i = 1; d.length < 48; i++) { if (skip(i)) continue; d.push(ms(i / f) - ms(p / f)); p = i; } return M.fpsFrom(d); };

@@ -3,25 +3,28 @@
 SDR Rec.709 görüntüyü dört referans monitörün davranışıyla gösteren video oynatıcı. Kurulum yok:
 `index.html` dosyasını güncel bir tarayıcıda açın, videonuzu sürükleyip bırakın. Dosyalar cihazdan çıkmaz.
 
-## İki renk kipi
+## Ne gösterir
 
-- **Panelin kendi rengi** (varsayılan): Rec.709 sinyal, monitör Native ayarındaymış gibi panelin kendi ana renkleriyle çizilir.
-  Dört monitörün renk farkı burada görünür ve kare başına ΔE2000 olarak ölçülür.
-- **Rec.709'a kalibre**: doygun renkler eşleşir; HX3110'un kaydırılmış beyazı, siyah, parlaklık sınırı ve kadraj farkı kalır.
+Açtığınız videoyu, seçtiğiniz monitörde Rec.709 renk düzenleme ayarındayken göründüğü gibi çizer. Bir seferde tek monitör gösterilir;
+sekmeyle değiştirdiğinizde video kaldığı yerden sürer. Dört monitör de aynı hedefe kalibre olduğu için görüntü az değişir:
+HX3110'un beyazı Sony'nin kaydırdığı D65 yüzünden biraz soğuktur, CG2700X'in siyahı koyu griye açılır, CG1 ile XMP310 hedeftedir.
+Oynatıcı bu değişimi büyütmez.
 
-"Fark neye göre" seçimi ölçümün referansını belirler: Rec.709 veya monitörlerden biri. Dörtlü görünümdeki "Birbirlerinden farkı"
-düğmeleri iki monitörü bölünmüş ekranda açar.
+Dalga formu, vektörskop, ışık haritası ve öbür araçlar "Ölçüm araçları" altındadır. Görüntüyü değiştiren araçlar kaydedilmez.
 
 ### Telefonda
 
 Video "Galeriden seç" veya "Dosyalardan seç" ile açılır. Tam ekran sahnenin köşesindeki düğmeyle ya da telefon yan çevrilince açılır;
-tarayıcının tam ekran özelliğine bağlı değildir (iPhone sayfalara vermez). Tek monitörde görüntü telefon dikken 90° çevrilir.
+tarayıcının tam ekran özelliğine bağlı değildir (iPhone sayfalara vermez). Yatay görüntü telefon dikken 90° çevrilir.
 
-### HX3110 ile CG1
+### HX3110'un beyazı
 
-İkisi için de DCI-P3 ana renkleri kabul edildi; aradaki fark D65 beyazından gelir. Sony'nin fabrika D65'i ofsetlidir
-(x 0,3067 y 0,3180; standart D65'ten −0,006 / −0,011), CG1'inki standart D65'tir. Fark beyazda ΔE 5,7, orta gride 3,5, açık tende 2,1,
-saf renklerde sıfıra yakındır. Sony'nin sonraki önerisi (y 0,3205) ve ofsetsiz D65 beyaz noktası seçeneklerinde var.
+Sony'nin fabrika D65'i ofsetlidir (x 0,3067 y 0,3180; standart D65'ten −0,006 / −0,011). Sonraki önerisi (y 0,3205) ve ofsetsiz D65,
+beyaz noktası seçeneklerinde var.
+
+### Native
+
+Monitörün Native ayarı "Renk uzayı" listesinin sonundadır. Rec.709 sinyali panelin kendi ana renkleriyle, olduğundan doygun çizer.
 
 | Monitör | Native K / Y / M (xy) | Dayanak |
 |---|---|---|
@@ -29,9 +32,9 @@ saf renklerde sıfıra yakındır. Sony'nin sonraki önerisi (y 0,3205) ve ofset
 | XMP310 | 0,6835 0,3046 / 0,2441 0,7089 / 0,1435 0,0556 | Varsayım: aynı boyda QD-OLED kullanan ASUS ve Gigabyte modellerinin EDID'si |
 | HX3110, CG1 | DCI-P3 | Varsayım: üreticiler yayımlamıyor |
 
-Kolorimetreyle ölçtüğünüz değerleri monitör bölümündeki "Native renk noktaları" alanına yazabilirsiniz.
+Native seçiliyken kolorimetreyle ölçtüğünüz değerleri "Native renk noktaları" alanına yazabilirsiniz.
 
-## Rec.709'a kalibre kipte
+## Monitörler
 
 | Bölüm | Simüle edilen siyah (100 nit beyaz) | Tam beyazda sınır | Panel |
 |---|---|---|---|
@@ -54,7 +57,7 @@ tarayıcı testi farkı 1 kod sınırında yakalar.
 
 ## Sınırlar
 
-- Ekranınızın gösteremediği siyah ve parlaklık eklenemez. Fark için ışık haritası, gölge yükseltme ve piksel ölçeri kullanın.
+- Ekranınızın gösteremediği siyah ve parlaklık eklenemez.
 - Çıkış 8 bit. ProRes ve DNxHR tarayıcıda açılmaz.
 - Görüş açısı, tepki süresi, homojenlik, metamerizm ve HDR modları simüle edilmez.
 - Son renk kararı için kullanılmaz. Üreticilerle bağlantısı yoktur.

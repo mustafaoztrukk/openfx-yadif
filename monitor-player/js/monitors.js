@@ -36,14 +36,15 @@
       abl: { win: 10, peak: 4000, full: 1000 },
       reflect: 0.011, def: Object.assign({}, DEF, { white: 'D65S' }),
       native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
-        text: 'CG1’den beyazında ayrılır: Sony, D65’i bilerek x 0,3067 y 0,318 noktasına kaydırıyor, bu yüzden beyaz, gri ve ten daha soğuk, hafif macenta çıkar. Sony kılavuzunda bu kipin adı Native: birimin kendi üç ana rengi, verebildiği en geniş alan. Koordinatları yayımlanmadığı için burada DCI-P3 kabul edildi. Bu kabulle kırmızı, sarı ve yeşil daha canlı çıkar; mavi neredeyse değişmez.' },
+        text: 'Birimin kendi üç ana rengi, verebildiği en geniş alan. Sony koordinatları yayımlamadığı için DCI-P3 kabul edildi. Rec.709 görüntü bu ayarda olduğundan doygun çıkar: kırmızı, sarı ve yeşil canlanır, mavi neredeyse değişmez.' },
       gamuts: ['709', 'ebu', 'smptec', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65S', 'D65R', 'D65', 'D60S', 'D50S', 'D93S', 'DCI'],
-      lead: 'SDR’de tepe parlaklığının kırkta biriyle çalışır. 100 nit beyaz, tam ekranda bile 1.000 nit veren bir panel için sınırdan çok uzaktır; görüntü ne kadar parlak olursa olsun parlaklık düşmez.',
+      lead: 'Beyaz, gri ve ten biraz soğuk görünür; siyahlar çok derindir. Kare ne kadar parlak olursa olsun parlaklık düşmez.',
       points: [
-        ['Renk', 'BT.709 modunda primerler Rec.709’a eşlenir; kapsama %100. Doygun kırmızı, yeşil ve mavi diğer üç monitörle aynı noktaya düşer.'],
-        ['Beyaz', 'D65 ayarı ölçüde standart noktada durmaz. Sony, LCD’nin beyazı göze BVM-X300 OLED ve CRT gibi görünsün diye x’i 0,006, y’yi 0,011 düşürüyor. Standart D65’e ayarlı bir CG1’in yanında beyaz mavi-macentaya kaçar: ΔE 5,7. Aynı beyazı isterseniz Beyaz noktası’ndan “D65 (standart)” seçin.'],
+        ['Renk', 'BT.709 modunda ana renkler Rec.709’a eşlenir; kapsama %100.'],
+        ['Beyaz', 'Sony, D65’i bilerek kaydırıyor: LCD’nin beyazı göze BVM-X300 OLED ve CRT gibi görünsün diye x 0,006, y 0,011 düşük. Simülasyon ölçü aletinin gördüğünü çizer, bu yüzden beyaz hafif mavi-macentadır. Gerçek monitörün önünde gözünüz bu kaymayı daha az görebilir. Kaydırılmamış beyaz için Beyaz noktası’ndan “D65 (standart)” seçin.'],
         ['Siyah', 'Sony bu model için kontrast oranı yayımlamıyor. Simülasyon, önceki model HX310’un 1.000.000:1 değerini 1.000 nit’e uygular: 0,001 nit. Gerçek cihaz bundan daha iyi olabilir.'],
-        ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir.']
+        ['Parlaklık', 'Tam ekranda bile 1.000 nit veren panel, 100 nit’lik SDR’de sınırlayıcıya hiç yaklaşmaz.'],
+        ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir. Tam ekranda boşluk gösterilmez.']
       ],
       spec: [
         ['Native kip', 'Var: birimin kendi üç ana rengi', 'r', 'sonyman'],
@@ -63,6 +64,7 @@
         ['Sony’nin sonraki beyaz önerisi', 'x 0,3067 y 0,3205 (HX310 için yayımlandı; HX3110 için de geçerli sayılıyor)', 'r', 'sonycm'],
         ['Renk sıcaklığı', 'D50, D60, D65, D93, DCI, 10 kullanıcı ayarı', 'r', 'sony'],
         ['Görüş açısı', '89° her yönde (kontrast 10:1 üstü)', 'r', 'sony'],
+        ['Yansıma', '%1,1 (XMP310’un değeri kullanıldı; bu model için yayımlanmamış)', 'v', 'fsitech'],
         ['Kendi araçları', 'Dalga formu, vektörskop, renk skalası göstergesi, false color, kullanıcı LUT’u, çoklu görüntü', 'r', 'sonyman']
       ]
     },
@@ -72,13 +74,14 @@
       black: { type: 'fixed', nits: 0.001, cr: 1e6 }, abl: null,
       reflect: 0.011, def: DEF,
       native: { xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
-        text: 'EIZO, Native’i seçilebilir renk alanları arasında sayıyor ama koordinat vermiyor. DCI-P3 kapsaması %100 yazdığı için P3 noktaları kabul edildi. HX3110’dan farkı beyazdadır: CG1’de D65 standart noktada (x 0,3127 y 0,3290) durur, Sony’ninki kaydırılmıştır. Yan yana CG1 daha sıcak ve daha yeşil görünür.' },
+        text: 'EIZO, Native’i seçilebilir renk alanları arasında sayıyor ama koordinat vermiyor. DCI-P3 kapsaması %100 yazdığı için P3 noktaları kabul edildi. Rec.709 görüntü bu ayarda olduğundan doygun çıkar.' },
       gamuts: ['709', 'ebu', 'smptec', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
-      lead: 'EIZO, bu panelde bölgesel karartma ve parlaklık sınırlayıcı (ABL) olmadığını söylüyor. Rec.709 işinde bunun karşılığı şu: karanlık karede parlak bir nokta, çevresindeki siyahı kaldırmaz.',
+      lead: 'Görüntü Rec.709 hedefinde durur: nötr beyaz, çok derin siyah. Kare ne kadar parlak olursa olsun parlaklık düşmez.',
       points: [
         ['Renk', 'BT.709 ön ayarının yanında BT.709 Clipping modu var: BT.2020 görüntüyü 709 sınırında keserek HDTV’de nasıl görüneceğini gösterir. Kaynak zaten 709 ise bu mod bir şey değiştirmez.'],
         ['Siyah', '1.000 nit ve 1.000.000:1 birlikte 0,001 nit eder. SDR’de arka ışık kısılırsa siyah daha da iner; EIZO bunu yayımlamadığı için üst sınır kullanıldı.'],
-        ['Kadraj', 'HX3110 ile aynı ölçüde 17:9 panel. Siyah ve kadrajda iki monitörü ayıran bir şey yok; fark beyazda.']
+        ['Parlaklık', 'EIZO, bu panelde bölgesel karartma ve parlaklık sınırlayıcı (ABL) olmadığını söylüyor: karanlık karede parlak bir nokta, çevresindeki siyahı kaldırmaz.'],
+        ['Kadraj', 'Panel 17:9. UHD (3840) görüntüde iki yanda 128’er piksel boş kalır; oynatıcı bu boşluğu gösterir. Tam ekranda boşluk gösterilmez.']
       ],
       spec: [
         ['Native kip', 'Var (seçilebilir renk alanı)', 'r', 'cg1pdf'],
@@ -92,10 +95,11 @@
         ['DCI-P3 kapsaması', '%100 (veri sayfası), %98 (duyuru); EIZO’nun iki kaynağı çelişiyor', 'r', 'cg1news'],
         ['Rec.709 ön ayarı', '100 nit, D65, gamma 2.4 (kardeş model CG2700S’in kılavuzundan)', 'v', 'cg27s'],
         ['Beyaz noktası seçenekleri', 'D65, D65 (CRT), D50, DCI, Native, kullanıcı; simülasyon standart D65’i kullanır', 'r', 'cg1pdf'],
-        ['D65 (CRT) değeri', 'Yayımlanmamış; seçilirse Sony ile beyaz farkı azalabilir', 'v', 'cg1pdf'],
+        ['D65 (CRT) değeri', 'Yayımlanmamış; simülasyonda yok', 'v', 'cg1pdf'],
         ['Ön ayarlar', 'BT.709, BT.2020, DCI-P3, PQ_THEATER, PQ_DCI-P3, PQ_BT.2100, HLG_BT.2100, Calibration, SYNC_SIGNAL', 'r', 'cg1pdf'],
         ['Tepki süresi', '12 ms (griden griye)', 'r', 'cg1'],
         ['Görüş açısı', '178° / 178°', 'r', 'cg1'],
+        ['Yansıma', '%1,1 (XMP310’un değeri kullanıldı; bu model için yayımlanmamış)', 'v', 'fsitech'],
         ['Kendi araçları', 'Dahili kalibrasyon sensörü, 24 bit LUT, 3D LUT, homojenlik düzeltme (DUE), gamut ve parlaklık uyarısı', 'r', 'cg1pdf']
       ]
     },
@@ -106,13 +110,13 @@
       reflect: 0.011, def: Object.assign({ due: 'uni' }, DEF),
       due: [{ id: 'uni', name: 'Homojenlik öncelikli', cr: 1350 }, { id: 'bri', name: 'Kapalı', cr: 1500 }],
       native: { xy: [[0.6894, 0.3085], [0.2080, 0.7333], [0.1503, 0.0449]],
-        text: 'Dörtlünün Rec.709’dan en çok ayrılan paneli. Yeşili ve camgöbeğini en ileri taşıyan bu: saf yeşilde fark ΔE 9,5. Ten renkleri belirgin biçimde kırmızıya kayar, çimen ve yapraklar olduğundan canlı çıkar.' },
+        text: 'Koordinatlar monitörün kendi EDID verisinden. Rec.709 görüntü bu ayarda olduğundan doygun çıkar: ten kırmızıya kayar, çimen ve yapraklar canlanır.' },
       gamuts: ['709', 'p3', '2020', 'adobe'], eotfs: ['2.2', '2.35', '2.4', '2.6', 'srgb', '1886'], whites: ['D65', 'D50', 'D93'],
-      lead: 'Dört monitör içinde Rec.709’da gözle ayrılan tek model. Renkler aynıdır; fark siyahta. Tek katmanlı IPS panelin siyahı 100 nit’te yaklaşık 0,07 nit’tir ve en koyu tonların altına gri bir taban koyar.',
+      lead: 'Renkler Rec.709 hedefindedir, siyahlar ise koyu griye açılır. Etkisini en çok gece çekimlerinde ve gölgelerde görürsünüz.',
       points: [
-        ['Renk', 'BT.709 kapsaması %100. Orta tonlarda ve doygun renklerde diğer üçüyle aynı değeri verir.'],
-        ['Siyah', 'Bağımsız testler 120–139 nit’te 1.352:1 ve 1.387:1 ölçmüş; veri sayfası 1.450:1 diyor. Simülasyon ölçülen değere yakın olan 1.350:1’i kullanır.'],
-        ['EOTF', 'Siyah tabanı yüksek olduğu için saf 2.4 ile BT.1886 bu monitörde belirgin ayrışır. BT.1886 seçince gölge detayı açılır; diğer üçünde fark görülmez.']
+        ['Renk', 'BT.709 kapsaması %100. Orta tonlar ve doygun renkler hedefteki yerindedir.'],
+        ['Siyah', 'Tek katmanlı IPS panelin siyahı 100 nit’te yaklaşık 0,07 nit’tir. Bağımsız testler 120–139 nit’te 1.352:1 ve 1.387:1 ölçmüş; veri sayfası 1.450:1 diyor. Simülasyon ölçülen değere yakın olan 1.350:1’i kullanır.'],
+        ['EOTF', 'Siyah tabanı yüksek olduğu için saf 2.4 ile BT.1886 burada belirgin ayrışır: BT.1886 seçince gölge detayı açılır.']
       ],
       spec: [
         ['Native kip', 'Var: LCD panelin özgün renk alanı', 'r', 'cg27man'],
@@ -129,6 +133,7 @@
         ['Rec.709 ön ayarı', '100 nit, D65, gamma 2.4', 'r', 'cg27man'],
         ['Gamma seçenekleri', '1.6–2.7, sRGB, EBU (2.35), PQ, HLG', 'r', 'cg27man'],
         ['Tepki süresi', '13 ms (griden griye)', 'r', 'cg27'],
+        ['Yansıma', '%1,1 (XMP310’un değeri kullanıldı; bu model için yayımlanmamış)', 'v', 'fsitech'],
         ['Kendi araçları', 'Dahili kalibrasyon sensörü, 16 bit LUT, BT.709 gamut uyarısı, parlaklık uyarısı, üç işaretleyici', 'r', 'cg27man']
       ]
     },
@@ -139,12 +144,13 @@
       abl: { win: 18, peak: 1000, full: 250 },
       reflect: 0.011, def: DEF,
       native: { xy: [[0.6835, 0.3046], [0.2441, 0.7089], [0.1435, 0.0556]],
-        text: 'QD-OLED’de saf kırmızı dört monitör içinde referansa en yakın olanıdır. En büyük kayma camgöbeği, yeşil ve gökyüzündedir: açık maviler camgöbeğine, ten kırmızıya döner.' },
+        text: 'FSI koordinat yayımlamadığı için aynı boyda QD-OLED kullanan modellerin değerleri kabul edildi. Rec.709 görüntü bu ayarda olduğundan doygun çıkar: açık maviler camgöbeğine, ten kırmızıya döner.' },
       gamuts: ['709', 'p3', '2020'], eotfs: ['2.2', '2.4', '2.6', '1886'], whites: ['D65', 'DCI'],
-      lead: 'Grubun yayımlanmış en düşük siyahına sahip: 0,00067 nit. OLED’de her piksel kendi ışığını kıstığı için siyah, parlaklık ayarından etkilenmez.',
+      lead: 'Siyahlar tam koyu, renkler Rec.709 hedefindedir. OLED’de her piksel kendi ışığını kıstığı için siyah, parlaklık ayarından etkilenmez.',
       points: [
-        ['Renk', 'Fabrika ayarı doğrudan Rec709, gamma 2.4 ve video seviyesi 64–940. 709 içinde diğer üçüyle aynı noktayı hedefler.'],
-        ['Parlaklık sınırı', 'Tam beyazda 250 nit verir. 100 nit SDR’de sınırlayıcı (ABL) hiç devreye girmez; parlaklığı 250 nit’in üstüne alıp %100 beyaz pencere açarsanız düşüşü burada görürsünüz.'],
+        ['Renk', 'Fabrika ayarı doğrudan Rec709, gamma 2.4 ve video seviyesi 64–940. FSI fabrika beyazının xy değerini yayımlamıyor; standart D65 kabul edildi.'],
+        ['Siyah', 'Yayımlanan değer yaklaşık 0,00067 nit.'],
+        ['Parlaklık sınırı', 'Tam beyazda 250 nit verir. 100 nit SDR’de sınırlayıcı (ABL) devreye girmez; parlaklığı 250 nit’in üstüne alıp %100 beyaz pencere açarsanız düşüşü burada görürsünüz.'],
         ['Oda ışığı', 'Yayımlanmış yansıma oranı %1,1. 10 lüks ortamda bile camdan dönen ışık, panelin kendi siyahının yaklaşık 50 katıdır.']
       ],
       spec: [
@@ -158,6 +164,7 @@
         ['Kontrast', 'Yaklaşık 1.500.000:1', 'r', 'fsitech'],
         ['Kapsama', 'P3’ün tamamı, Rec.2020’nin %80’inden fazlası', 'r', 'fsitech'],
         ['Rec.709 fabrika ayarı', 'Rec709, gamma 2.4, video 64–940, parlaklık modu 100', 'r', 'fsiman'],
+        ['Fabrika beyazı', 'Standart D65 kabul edildi; xy değeri yayımlanmamış', 'v', 'fsiman'],
         ['ABL kipleri', 'Global ve Highlights (oynatıcı Global’i simüle eder)', 'r', 'fsiabl'],
         ['Yansıma', '%1,1 (SCI)', 'r', 'fsitech'],
         ['Görüş açısı', '60°’de renk kayması 0,006 Δu’v’ altında (CIE 1976)', 'r', 'fsitech'],

@@ -24,9 +24,9 @@ test('GLSL ile JS modeli aynı çıktıyı veriyor (4 monitör × ayarlar × yam
     const x = c.getContext('2d'); cols.forEach((k, i) => { x.fillStyle = `rgb(${k})`; x.fillRect(i * 16, 0, 16, 16); }); R.upload(c, 256, 16);
     let worst = 0, n = 0, at = ''; const d = new Uint8Array(4), base = { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb', lux: 0, gain: 0, p3: R.p3 };
     for (const m of MP.MONITORS) for (const set of [{}, { eotf: '1886' }, { gamut: 'p3' }, { gamut: 'native' }, { white: 'D65' }, { white: m.whites[m.whites.length - 1] }, { lw: 400 }, { eotf: m.eotfs[0] }].concat(m.due ? [{ due: 'bri' }, { eotf: 'srgb' }] : []))
-      for (const env of [{}, { lux: 50 }, { gain: 5 }, { amp: 3 }, { mode: 'abs', nits: 300 }, { cr: 1000 }, { eotf: '2.2' }]) {
+      for (const env of [{}, { lux: 50 }, { gain: 5 }, { head: 1.2 }, { mode: 'abs', nits: 300 }, { cr: 1000 }, { eotf: '2.2' }]) {
         const p = M.setup(m, { ...m.def, ...set }, { ...base, ...env }, 60);
-        R.clear(); R.draw([0, 0, 512, 32], [0, 0, 1, 1], [0, 0, 1, 1], [1, 0], 0, 0, p, null, false);
+        R.clear(); R.draw([0, 0, 512, 32], [0, 0, 1, 1], [0, 0, 1, 1], [1, 0], 0, 0, p, false);
         cols.forEach((k, i) => { gl.readPixels(i * 32 + 16, A.R.canvas.height - 16, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d);
           M.host(p, k.map(v => v / 255)).forEach((v, q) => { n++; const e = Math.abs(v * 255 - d[q]); if (e > worst) { worst = e; at = JSON.stringify([m.id, set, env, k, v * 255, d[q]]); } }); });
       }
@@ -35,46 +35,35 @@ test('GLSL ile JS modeli aynı çıktıyı veriyor (4 monitör × ayarlar × yam
   assert.ok(r.n > 5000); assert.ok(r.worst <= 1.01, `${r.worst} ${r.at}`);
 });
 
-test('ΔE haritası (GLSL) JS ile aynı basamağı veriyor', async () => {
-  const bad = await pg.evaluate(() => {
-    const A = MP.app, R = A.R, gl = R.gl, M = MP.model, N = 200, c = document.createElement('canvas'); c.width = N * 4; c.height = 8; const x = c.getContext('2d'), cols = []; let q = 5;
-    const rnd = () => (q = q * 16807 % 2147483647) % 256; for (let i = 0; i < N; i++) { const k = [rnd(), rnd(), rnd()]; cols.push(k); x.fillStyle = `rgb(${k})`; x.fillRect(i * 4, 0, 4, 8); } R.upload(c, N * 4, 8);
-    const T = [1, 2, 4, 6, 9], C = [28, 74, 138, 209, 255, 255], G = [28, 43, 69, 107, 173, 237], d = new Uint8Array(4), out = [];
-    const E = { mode: 'rel', nits: 200, cr: 0, eotf: 'srgb', lux: 0, gain: 0, p3: R.p3 }, cg = MP.MONITORS[1];
-    for (const base of [undefined, M.setup(cg, { ...cg.def, gamut: 'native', eotf: '1886' }, E, 0)]) for (const m of MP.MONITORS) { const p = M.setup(m, { ...m.def, gamut: 'native' }, E, 0, base);
-      R.clear(); R.draw([0, 0, N * 4, 8], [0, 0, 1, 1], [0, 0, 1, 1], [1, 0], 0, 3, p, null, false);
-      cols.forEach((k, i) => { const e = M.deltaE(p, k.map(v => v / 255)); if (T.some(t => Math.abs(t - e) < .02)) return; const z = T.filter(t => e >= t).length; gl.readPixels(i * 4 + 2, R.canvas.height - 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); if (Math.abs(d[0] - C[z]) > 2 || Math.abs(d[1] - G[z]) > 2) out.push([m.id, k, e, d[0], d[1]]); }); }
-    A.pattern('night'); return out;
-  });
-  assert.deepEqual(bad, []);
+test('açılışta tek monitör, Rec.709’a kalibre; karşılaştırma öğesi yok', async () => {
+  const r = await pg.evaluate(() => ({ id: MP.app.cell.m.id, g: MP.MONITORS.map(m => MP.app.S.mon[m.id].gamut), mon: document.querySelectorAll('.mon').length, tag: document.getElementById('tag').textContent, tabs: [...document.querySelectorAll('#tabs a')].map(a => a.textContent), text: document.body.innerText }));
+  assert.equal(r.id, 'hx3110'); assert.deepEqual(r.g, ['709', '709', '709', '709']); assert.equal(r.mon, 1); assert.equal(r.tag, 'Rec.709, Gamma 2.4, D65, 100 nit'); assert.deepEqual(r.tabs, ['Sony HX3110', 'EIZO CG1', 'EIZO CG2700X', 'FSI XMP310']);
+  assert.doesNotMatch(r.text, /ΔE|Referansla|Dördü yan yana|Fark neye/i); assert.equal(await pg.locator('#wfm').isVisible(), false);
 });
 
-test('açılışta dört panelin kendi rengi görünür; kalibre kipte fark kaybolur', async () => {
-  const st = () => pg.evaluate(async () => { await new Promise(r => setTimeout(r, 900)); return JSON.parse(JSON.stringify(MP.app.stats)); });
-  assert.equal(await pg.evaluate(() => MP.app.cells.length), 4); await pg.evaluate(() => MP.app.pattern('gamut')); const a = await st();
-  assert.ok(a.cg2700x[0] > a.xmp310[0] && a.xmp310[0] > a.cg1[0] && a.cg1[0] > 1, JSON.stringify(a)); assert.match(await pg.textContent('[data-tag=cg2700x]'), /ΔE/); assert.ok(await pg.locator('#stab tbody tr').count() > 12);
-  await pg.click('#mcal'); const b = await st(); assert.ok(['cg1', 'cg2700x', 'xmp310'].every(k => b[k][0] < .3) && b.hx3110[0] > .5, JSON.stringify(b)); await pg.click('#mnat');
-});
-
-test('HX3110 – CG1 düğmesi ikisini bölünmüş ekranda açar, fark CG1’e göre ölçülür', async () => {
-  await pg.evaluate(() => MP.app.pattern('day')); await pg.waitForTimeout(500); const pair = await pg.evaluate(() => MP.app.stats['hx3110-cg1']); assert.ok(pair[0] > .8, String(pair));
-  await pg.click('[data-pair="hx3110,cg1"]'); await pg.waitForTimeout(500);
-  const r = await pg.evaluate(() => ({ side: [...document.querySelectorAll('.side')].map(e => e.textContent), base: document.getElementById('base').value, d: MP.app.stats.hx3110[0], self: MP.app.stats.cg1[0] }));
-  assert.deepEqual(r.side, ['BVM-HX3110', 'CG1']); assert.equal(r.base, 'cg1'); assert.ok(Math.abs(r.d - pair[0]) < .05); assert.equal(r.self, 0);
-  await pg.evaluate(() => { MP.app.S.base = 'ref'; location.hash = 'karsilastir'; }); await pg.waitForTimeout(300);
+test('her sekme görüntüyü o monitörün modeliyle çizer; açık kaynak değişmez', async () => {
+  await pg.evaluate(() => MP.app.pattern('win100'));
+  for (const id of ['cg1', 'cg2700x', 'xmp310', 'hx3110']) {
+    await pg.click(`#tabs a[href="#${id}"]`); await pg.waitForFunction(i => MP.app.cell.m.id === i, id); await pg.waitForTimeout(250);
+    const r = await pg.evaluate(() => { const A = MP.app, R = A.R, gl = R.gl, c = A.cell, d = new Uint8Array(4); A.render(); gl.readPixels(c.px[0] + c.px[2] / 2, R.canvas.height - c.px[1] - c.px[3] / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return { d: [...d].slice(0, 3), want: MP.model.host(A.params(c.m), [1, 1, 1]).map(v => v * 255), pat: A.S.pat }; });
+    r.want.forEach((v, i) => assert.ok(Math.abs(v - r.d[i]) <= 1.6, `${id} ${r.want} ${r.d}`)); assert.equal(r.pat, 'win100');
+    const [R_, , B_] = r.d; if (id === 'hx3110') assert.ok(B_ - R_ > 5, 'Sony beyazı soğuk'); else assert.ok(Math.abs(B_ - R_) <= 1, id + ' nötr');
+  }
+  await pg.evaluate(() => MP.app.pattern('day'));
 });
 
 test('eski kayıt: Sony beyazı yeni fabrika değerine taşınır, kullanıcının seçimi sonra korunur', async () => {
   const c = await br.newContext(), q = await c.newPage(); await q.goto(URL_); const w = () => q.evaluate(() => MP.app.S.mon.hx3110.white);
   const put = o => q.evaluate(o => new Promise(k => setTimeout(() => { localStorage.setItem('rec709-sim-v2', JSON.stringify(o)); k(); }, 500)), o);
   await put({ mon: { hx3110: { gamut: '709', eotf: '2.4', white: 'D65', lw: 100 } }, cmp: 'cg1' }); await q.reload(); assert.equal(await w(), 'D65S');
-  await put({ v: 3, mon: { hx3110: { gamut: '709', eotf: '2.4', white: 'D65', lw: 100 } } }); await q.reload(); assert.equal(await w(), 'D65'); await c.close();
+  await put({ v: 3, native: true, amp: 4, view: 3, gain: 5, base: 'cg1', mon: { hx3110: { gamut: '709', eotf: '2.4', white: 'D65', lw: 100 } } }); await q.reload(); assert.equal(await w(), 'D65');
+  assert.deepEqual(await q.evaluate(() => [MP.app.S.view, MP.app.S.gain, MP.app.S.mon.cg1.gamut, 'native' in MP.app.S]), [0, 0, '709', false]);                    // eski karşılaştırma kipi kalibre açılır
+  await q.selectOption('#gamut', 'native'); assert.match(await q.textContent('#tag'), /^Native/); await q.waitForTimeout(500); await q.reload(); assert.equal(await q.evaluate(() => MP.app.S.mon.hx3110.gamut), 'native'); await c.close();
 });
 
 test('17:9 panelde UHD görüntü 3840/4096 genişlik kaplar, 16:9 panelde tamamını', async () => {
-  const w = await pg.evaluate(async () => { location.hash = 'karsilastir'; await new Promise(r => setTimeout(r, 300)); return MP.app.cells.map(c => [c.m.id, c.img[2], c.w]); });
-  const o = Object.fromEntries(w.map(x => [x[0], x])); assert.ok(Math.abs(o.hx3110[1] - 3840 / 4096) < 1e-3); assert.equal(o.cg2700x[1], 1);
-  assert.ok(Math.abs(o.xmp310[2] / o.cg2700x[2] - 697.4 / 596.2) < .02, 'gerçek boy oranı');
+  const w = async id => { await pg.evaluate(i => { location.hash = i; }, id); await pg.waitForFunction(i => MP.app.cell.m.id === i, id); return pg.evaluate(() => MP.app.cell.img[2]); };
+  assert.ok(Math.abs(await w('hx3110') - 3840 / 4096) < 1e-3); assert.equal(await w('cg2700x'), 1);
 });
 
 test('video dosyası açılır, oynar, kare hızı bulunur, piksel doğru okunur', async () => {
@@ -116,23 +105,22 @@ test('telefon tam ekranı: iPhone gibi tarayıcı özelliği yokken de sahne ekr
   const c = await br.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 760 } }), q = await c.newPage(), bad = []; q.on('pageerror', e => bad.push(String(e)));
   await q.addInitScript(() => { for (const k of ['requestFullscreen', 'webkitRequestFullscreen']) delete Element.prototype[k]; });
   await q.goto(URL_ + '#hx3110'); await q.waitForFunction(() => window.MP && MP.app);
-  const st = () => q.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(), i = document.querySelector('.scr').getBoundingClientRect(), t = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return { full: MP.app.full, rot: MP.app.rot, s: [r.x, r.y, r.width, r.height].map(Math.round), i: [i.width, i.height].map(Math.round), n: MP.app.cells.length, on: !!t.closest('#stage'), split: MP.app.S.split }; });
+  const st = () => q.evaluate(() => { const r = document.getElementById('stage').getBoundingClientRect(), i = document.querySelector('.scr').getBoundingClientRect(), t = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return { full: MP.app.full, rot: MP.app.rot, s: [r.x, r.y, r.width, r.height].map(Math.round), i: [i.width, i.height].map(Math.round), on: !!t.closest('#stage'), cx: MP.app.S.cx }; });
   assert.equal((await st()).full, false); await q.locator('#fsopen').tap(); let r = await st();
   assert.deepEqual([r.full, r.rot, r.on], [true, true, true]); assert.deepEqual(r.s, [0, 0, 390, 760]); assert.ok(r.i[0] >= 380 && r.i[1] >= 690, String(r.i));   // 16:9, 390 genişlikte 693
-  // çevrilmiş sahnede bölme çizgisi parmağı izler (yerel x = ekranda aşağı)
-  const w = await q.locator('#wipe').boundingBox(); await q.mouse.move(w.x + w.width / 2, w.y + w.height / 2); await q.mouse.down(); await q.mouse.move(195, 200, { steps: 4 }); await q.mouse.up(); r = await st(); assert.ok(r.split > .2 && r.split < .28, String(r.split));
+  // çevrilmiş sahnede yakınlaştırılmış görüntü parmağı izler (yerel x = ekranda aşağı)
+  await q.evaluate(() => { MP.app.S.zoom = 4; }); await q.mouse.move(195, 200); await q.mouse.down(); await q.mouse.move(195, 340, { steps: 4 }); await q.mouse.up(); r = await st(); assert.ok(r.cx > .43 && r.cx < .46, String(r.cx)); await q.evaluate(() => { MP.app.S.zoom = 1; });
   await q.waitForTimeout(100); if (await q.locator('#fsbar').isHidden()) await q.touchscreen.tap(195, 600); await q.locator('#fstabs [data-tab=cg1]').tap(); await q.waitForFunction(() => location.hash === '#cg1'); assert.equal((await st()).full, true);
-  await q.locator('#fstabs [data-tab=karsilastir]').tap(); await q.waitForFunction(() => MP.app.cells.length === 4); r = await st(); assert.equal(r.rot, false); assert.ok(r.i[0] > 250, 'dikeyde alt alta, büyük: ' + r.i);
   await q.locator('#fsclose').tap(); assert.equal((await st()).full, false);
   await q.setViewportSize({ width: 760, height: 390 }); await q.waitForFunction(() => MP.app.full); r = await st(); assert.deepEqual([r.rot, ...r.s], [false, 0, 0, 760, 390]);      // yan çevirince açılır
   await q.setViewportSize({ width: 390, height: 760 }); await q.waitForFunction(() => !MP.app.full); assert.equal(await q.evaluate(() => document.body.classList.contains('fs')), false);
   assert.deepEqual(bad, []); await c.close();
 });
 
-test('masaüstü tam ekranı: açılır, Esc ile kapanır, büyütme uyarısı görünür kalır', async () => {
-  await pg.evaluate(() => { MP.app.S.amp = 3; location.hash = 'cg1'; }); await pg.waitForTimeout(200); await pg.click('#full'); await pg.waitForFunction(() => MP.app.full);
-  assert.match(await pg.textContent('#fsnote'), /3 kat/); assert.ok(await pg.locator('#fsnote').isVisible()); await pg.keyboard.press('Escape'); await pg.waitForFunction(() => !MP.app.full && !document.fullscreenElement);
-  await pg.evaluate(() => { MP.app.S.amp = 1; location.hash = 'karsilastir'; MP.app.layout(); }); await pg.waitForTimeout(200);
+test('masaüstü tam ekranı: açılır, Esc ile kapanır; açık araç uyarısı görünür ve tek düğmeyle kapanır', async () => {
+  await pg.evaluate(() => { location.hash = 'cg1'; }); await pg.click('#tools > summary'); await pg.waitForTimeout(400); await pg.fill('#gain', '3'); await pg.click('#full'); await pg.waitForFunction(() => MP.app.full);
+  assert.match(await pg.textContent('#fsnote'), /gölge \+3 durak/); assert.ok(await pg.locator('#fsnote').isVisible()); await pg.keyboard.press('Escape'); await pg.waitForFunction(() => !MP.app.full && !document.fullscreenElement);
+  assert.match(await pg.textContent('#ptab'), /nit/); await pg.click('#plain'); assert.equal(await pg.locator('#badge').isVisible(), false); assert.equal(await pg.evaluate(() => MP.app.S.gain), 0);
 });
 
 test('yanlış dosya anlaşılır bir ileti verir, oynatıcı çalışmaya devam eder', async () => {
@@ -141,7 +129,7 @@ test('yanlış dosya anlaşılır bir ileti verir, oynatıcı çalışmaya devam
 });
 
 test('dar ekranlarda yatay taşma yok; konsol temiz', async () => {
-  for (const w of [360, 400, 720, 1024]) for (const h of ['cg2700x', 'karsilastir']) {
+  for (const w of [360, 400, 720, 1024]) for (const h of ['cg2700x', 'hx3110']) {
     await pg.setViewportSize({ width: w, height: 800 }); await pg.evaluate(x => { location.hash = x; }, h); await pg.waitForTimeout(250);
     const o = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(o <= 0, `${w}px ${h}: ${o}`);
   }
